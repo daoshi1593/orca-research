@@ -35,7 +35,9 @@ export type Link = {
 export type CloudEntry = { id: string; title: string; updatedAt: number }
 type Library = { cloud?: CloudEntry[]; lines: Record<string, Line[]>; links: Record<string, Link> }
 type Page = 'home' | 'line' | 'waiting' | 'working' | 'cloud' | 'all' | 'archive'
+type Panel = 'edit' | 'launch' | 'cloud' | CloudEntry
 type State = {
+  panel?: Panel
   library: Library
   page: Page
   project: string
@@ -109,10 +111,10 @@ export function link(key: string, changes: Partial<Link>) {
     return d
   })
 }
-export function go(page: Page, project = '', lineId = '') {
+export function go(page: Page, project = '', lineId = '', panel?: Panel) {
   actions.setActiveView('terminal')
   actions.setSidebarOpen(true)
-  patch({ page, project, lineId, visible: true, native: false, query: '' })
+  patch({ page, project, lineId, panel, visible: true, native: false, query: '' })
 }
 export type Row = {
   project: Repo
@@ -189,7 +191,7 @@ export const waiting = (r: Row) => r.state === 'waiting' || r.state === 'blocked
 function activate(tree: Worktree) {
   actions.setActiveView('terminal')
   actions.setActiveWorktree(tree.id, tree.hostId, { skipActivationSpawn: true })
-  patch({ visible: false, native: false, project: tree.repoId })
+  patch({ visible: false, native: false, panel: undefined, project: tree.repoId })
 }
 export function openRow(r: Row) {
   activate(r.tree)

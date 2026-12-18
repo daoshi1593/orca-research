@@ -1,3 +1,4 @@
+import { LineMenu } from './LineMenu'
 import { ResearchUpdate } from './ResearchUpdate'
 import { useState } from 'react'
 import {
@@ -126,7 +127,8 @@ export function ResearchSidebar() {
               </div>
               {!collapsed.includes(p.id) && (
                 <div className="ml-3 border-l border-border pl-1">
-                  {[...lanes, { id: '', name: '未归类' }].map((l) => {
+                  {[...lanes, null].map((line) => {
+                    const l = line ?? { id: '', name: '未归类' }
                     const sessions = projRows.filter((r) => r.meta.line === l.id)
                     if (!sessions.length && !l.id) {
                       return null
@@ -140,46 +142,49 @@ export function ResearchSidebar() {
                         !collapsed.includes(k))
                     return (
                       <div key={k}>
-                        <div className="flex items-center">
-                          <button
-                            className="rd-icon"
-                            title="展开会话"
-                            disabled={!sessions.length}
-                            onClick={() => {
-                              if (open) {
-                                show(expanded.filter((x) => x !== k))
-                                if (!collapsed.includes(k)) {
+                        <LineMenu line={line} project={p.id} siblings={lanes}>
+                          <div className="rd-line-row flex items-center">
+                            <button
+                              className="rd-icon"
+                              title="展开会话"
+                              disabled={!sessions.length}
+                              onClick={() => {
+                                if (open) {
+                                  show(expanded.filter((x) => x !== k))
+                                  if (!collapsed.includes(k)) {
+                                    toggle(k)
+                                  }
+                                } else {
+                                  show([...expanded, k])
+                                }
+                              }}
+                            >
+                              {sessions.length ? (
+                                open ? (
+                                  <ChevronDown />
+                                ) : (
+                                  <ChevronRight />
+                                )
+                              ) : (
+                                <CircleDashed />
+                              )}
+                            </button>
+                            <button
+                              className="rd-nav min-w-0 flex-1"
+                              title={l.name}
+                              data-active={active === p.id && lineId === l.id && page === 'line'}
+                              onClick={() => {
+                                go('line', p.id, l.id)
+                                if (collapsed.includes(k)) {
                                   toggle(k)
                                 }
-                              } else {
-                                show([...expanded, k])
-                              }
-                            }}
-                          >
-                            {sessions.length ? (
-                              open ? (
-                                <ChevronDown />
-                              ) : (
-                                <ChevronRight />
-                              )
-                            ) : (
-                              <CircleDashed />
-                            )}
-                          </button>
-                          <button
-                            className="rd-nav min-w-0 flex-1"
-                            data-active={active === p.id && lineId === l.id && page === 'line'}
-                            onClick={() => {
-                              go('line', p.id, l.id)
-                              if (collapsed.includes(k)) {
-                                toggle(k)
-                              }
-                            }}
-                          >
-                            <span className="truncate">{l.name}</span>
-                            <span className="rd-count">{sessions.length}</span>
-                          </button>
-                        </div>
+                              }}
+                            >
+                              <span className="truncate">{l.name}</span>
+                              <span className="rd-count">{sessions.length}</span>
+                            </button>
+                          </div>
+                        </LineMenu>
                         {open &&
                           sessions.map((r) => (
                             <button

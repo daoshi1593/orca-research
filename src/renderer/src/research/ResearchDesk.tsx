@@ -1,7 +1,6 @@
 import { Projects } from './Projects'
 import { LineEditor } from './LineEditor'
 import { Progress } from './Progress'
-import { useState, useEffect } from 'react'
 import {
   Archive,
   ChevronRight,
@@ -56,9 +55,10 @@ export function ResearchDesk() {
 function DeskBody() {
   const lib = useLibrary()
   const { projects, rows, lines } = lib
-  const { page, project, lineId, query, error, library } = useDesk()
-  const [launching, start] = useState<boolean | CloudEntry>(false)
-  const [edit, setEdit] = useState('')
+  const { page, project, lineId, query, error, library, panel } = useDesk()
+  const launching = panel && panel !== 'edit' ? panel : undefined
+  const start = (value: boolean | CloudEntry) =>
+    patch({ panel: value === true ? 'launch' : value || undefined })
   const repo = projects.find((p) => p.id === project) ?? projects[0]
   const selected = project && repo?.id === project ? repo : undefined
   const item = selected && lines[selected.id]?.find((l) => l.id === lineId)
@@ -97,7 +97,7 @@ function DeskBody() {
     if (lineId === 'new') {
       go('home', project)
     }
-    setEdit('')
+    patch({ panel: undefined })
   }
   const add = async () => {
     const p = await actions.addRepo()
@@ -109,10 +109,6 @@ function DeskBody() {
       go('home', p.id)
     }
   }
-  useEffect(() => {
-    setEdit('')
-    start(false)
-  }, [page, project, lineId])
   return (
     <section
       className="rd rd-desk scrollbar-sleek"
@@ -145,7 +141,7 @@ function DeskBody() {
             {error}
           </p>
         )}
-        {selected && atLine && (lineId === 'new' || (item && edit === item.id)) ? (
+        {selected && atLine && (lineId === 'new' || (item && panel === 'edit')) ? (
           <LineEditor key={lineId} project={selected} lib={lib} item={item} cancel={close} />
         ) : (
           <>
@@ -168,7 +164,7 @@ function DeskBody() {
                       </option>
                     ))}
                   </select>
-                  <Button size="sm" variant="ghost" onClick={() => setEdit(item.id)}>
+                  <Button size="sm" variant="ghost" onClick={() => patch({ panel: 'edit' })}>
                     <Pencil />
                     编辑
                   </Button>
@@ -348,7 +344,7 @@ function DeskBody() {
                 lib={lib}
                 close={() => start(false)}
                 preset={typeof launching === 'object' ? launching : undefined}
-                cloud={page === 'cloud'}
+                cloud={page === 'cloud' || panel === 'cloud'}
               />
             )}
           </>

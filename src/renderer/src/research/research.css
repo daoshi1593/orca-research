@@ -38,6 +38,7 @@
   width: 13px;
   height: 13px;
 }
+.rd-line-row[data-state='open'] .rd-nav,
 .rd-nav:hover,
 .rd-icon:hover,
 .rd-hover:hover {
@@ -117,6 +118,7 @@
   min-width: 0;
   background: var(--card);
 }
+.rd-card[data-state='open'],
 .rd-card:hover {
   border-color: var(--muted-foreground);
 }

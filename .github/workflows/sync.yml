@@ -1,0 +1,102 @@
+name: Sync stable Orca
+on:
+  schedule:
+    - cron: '23 4 * * *'
+  workflow_dispatch:
+permissions: {}
+concurrency:
+  group: orca-stable-sync
+  cancel-in-progress: false
+
+jobs:
+  inspect:
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: read
+    outputs:
+      tag: ${{ steps.release.outputs.tag }}
+      commit: ${{ steps.release.outputs.commit }}
+      changed: ${{ steps.release.outputs.changed }}
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          persist-credentials: false
+      - id: release
+        name: Resolve stable release and peeled commit
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: node scripts/release.cjs
+
+  validate:
+    needs: inspect
+    if: needs.inspect.outputs.changed == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
+        with:
+          node-version: '24'
+      - name: Assemble candidate in a disposable checkout
+        env:
+          TAG: ${{ needs.inspect.outputs.tag }}
+          COMMIT: ${{ needs.inspect.outputs.commit }}
+        run: |
+          node -e "require('./scripts/prepare.cjs').prepare(process.env.RUNNER_TEMP+'/orca',{tag:process.env.TAG,commit:process.env.COMMIT})"
+      - name: Build and check renderer
+        env:
+          NODE_OPTIONS: --max-old-space-size=8192
+          GOMEMLIMIT: 9GiB
+          GOMAXPROCS: '3'
+        run: |
+          npm install --global pnpm@12.18.0
+          cd "$RUNNER_TEMP/orca"
+          pnpm install --ignore-scripts --frozen-lockfile
+          pnpm run build:electron-vite
+          node node_modules/oxlint/bin/oxlint src/main/updater/research-update.ts src/renderer/src/research
+          node config/scripts/typecheck/project-execution/run-typecheck-projects-in-parallel.mjs --project=config/tsconfig.tc.web.json --compiler=native
+          git diff --exit-code
+
+  propose:
+    needs: [inspect, validate]
+    if: needs.inspect.outputs.changed == 'true' && needs.validate.result == 'success'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: write
+      pull-requests: write
+    steps:
+      # No checkout, artifacts, caches or upstream code in this job.
+      - name: Propose only the reviewed version pin
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ needs.inspect.outputs.tag }}
+          COMMIT: ${{ needs.inspect.outputs.commit }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          [[ "$TAG" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ && "$COMMIT" =~ ^[a-f0-9]{40}$ ]]
+          repo="repos/$GITHUB_REPOSITORY"
+          branch="sync/orca-$TAG"
+          [[ "$(gh api "$repo/git/ref/heads/main" --jq .object.sha)" == "$GITHUB_SHA" ]]
+          if ! gh api "$repo/git/ref/heads/$branch" --silent 2>/dev/null; then
+            gh api -X POST "$repo/git/refs" -f ref="refs/heads/$branch" -f sha="$GITHUB_SHA" --silent
+          fi
+          pin=$(jq -n --arg tag "$TAG" --arg commit "$COMMIT" '{tag:$tag,commit:$commit}' | base64 -w0)
+          head=$(gh api "$repo/git/ref/heads/$branch" --jq .object.sha)
+          if [[ "$head" == "$GITHUB_SHA" ]]; then
+            blob=$(gh api "$repo/contents/upstream.json?ref=$GITHUB_SHA" --jq .sha)
+            gh api -X PUT "$repo/contents/upstream.json" -f branch="$branch" -f message="Track Orca $TAG" -f content="$pin" -f sha="$blob" --silent
+          fi
+          [[ "$(gh api "$repo/contents/upstream.json?ref=$branch" --jq .content | tr -d '\n')" == "$pin" ]]
+          [[ "$(gh api "$repo/compare/main...$branch" --jq '[.files[].filename] | join(",")')" == upstream.json ]]
+          if [[ -z "$(gh pr list -R "$GITHUB_REPOSITORY" --base main --head "$branch" --state all --json number --jq '.[0].number // empty')" ]]; then
+            gh pr create -R "$GITHUB_REPOSITORY" --draft --base main --head "$branch" \
+              --title "Track Orca $TAG" --body "Verified source overlay and Linux build. Review upstream changes and test Windows startup before merging. https://github.com/stablyai/orca/releases/tag/$TAG"
+          fi

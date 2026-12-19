@@ -21,6 +21,22 @@
   text-align: left;
   border-radius: var(--radius-md);
 }
+.rd-nav.rd-compact {
+  width: auto;
+  padding-inline: 7px;
+}
+.rd-recent:hover,
+.rd-recent[data-state='open'] {
+  background: var(--accent);
+}
+.rd-recent:first-child {
+  border-top-left-radius: inherit;
+  border-top-right-radius: inherit;
+}
+.rd-recent:last-child {
+  border-bottom-left-radius: inherit;
+  border-bottom-right-radius: inherit;
+}
 .rd-icon {
   width: 22px;
   min-height: 24px;
@@ -38,6 +54,7 @@
   width: 13px;
   height: 13px;
 }
+.rd-line-row[data-state='open'] .rd-nav,
 .rd-nav:hover,
 .rd-icon:hover,
 .rd-hover:hover {
@@ -80,6 +97,31 @@
   color: var(--foreground);
   min-width: 0;
 }
+.rd .rd-answer {
+  line-height: 1.75;
+  overflow-wrap: anywhere;
+  overflow-x: auto;
+}
+.rd-answer > * + * {
+  margin-top: 0.75rem;
+}
+.rd-answer :is(ol, ul) {
+  padding-left: 1.5rem;
+  list-style: revert;
+}
+.rd-answer :is(h1, h2, h3, h4) {
+  font-weight: 600;
+}
+.rd-answer :is(td, th) {
+  padding: 0.25rem 0.5rem;
+  border: 1px solid var(--border);
+}
+.rd-answer pre {
+  overflow: auto;
+  background: var(--muted);
+  padding: 0.75rem;
+  border-radius: var(--radius-md);
+}
 .rd textarea {
   resize: vertical;
   width: 100%;
@@ -117,6 +159,7 @@
   min-width: 0;
   background: var(--card);
 }
+.rd-card[data-state='open'],
 .rd-card:hover {
   border-color: var(--muted-foreground);
 }

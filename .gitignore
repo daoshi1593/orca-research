@@ -7,12 +7,16 @@
 !/SECURITY.md
 !/upstream.json
 !/.github/workflows/sync.yml
+!/.github/workflows/validate.yml
 !/scripts/*.cjs
 !/scripts/integration.patch
 !/research/*.cjs
+!/research/build-job.ps1
 !/research/Launch.ps1
 !/research/shortcuts.ps1
 !/research/UPDATE_PROMPT.md
+!/src/main/codex/research-cloud.ts
+!/src/shared/research-cloud.ts
 !/src/main/updater/research-update.ts
 !/src/renderer/src/research/*.tsx
 !/src/renderer/src/research/*.ts

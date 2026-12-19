@@ -1,3 +1,4 @@
+import { LineMenu } from './LineMenu'
 import { ArrowRight, ArrowUpRight, ChevronRight, Plus } from 'lucide-react'
 import { Button } from '@/components/ui/button'
 import { go, waiting, phases, useDesk, type useLibrary } from './desk'
@@ -65,28 +66,30 @@ export function Projects({ lib }: { lib: ReturnType<typeof useLibrary> }) {
                     )
                     const count = sessions.filter(waiting).length
                     return (
-                      <button
-                        className="rd-card gap-3"
-                        key={l.id}
-                        onClick={() => go('line', p.id, l.id)}
-                      >
-                        <div className="rd-bar">
-                          <h2 className="mr-auto truncate">{l.name}</h2>
-                          <small>{phases[l.phase]}</small>
-                        </div>
-                        <p className="line-clamp-2 min-h-10 text-sm wrap-anywhere text-muted-foreground">
-                          {l.tasks.find((t) => !t.done)?.title ||
-                            l.goal ||
-                            '填写研究目标，记录下一步'}
-                        </p>
-                        <div className="rd-bar mt-auto">
-                          <small>{sessions.length} 会话</small>
-                          {count > 0 && (
-                            <span className="text-xs text-destructive">{count} 待处理</span>
-                          )}
-                          <ArrowRight className="ml-auto size-4" />
-                        </div>
-                      </button>
+                      <LineMenu key={l.id} project={p.id} line={l} siblings={lanes}>
+                        <button
+                          className="rd-card gap-3"
+                          title={l.name}
+                          onClick={() => go('line', p.id, l.id)}
+                        >
+                          <div className="rd-bar">
+                            <h2 className="mr-auto truncate">{l.name}</h2>
+                            <small>{phases[l.phase]}</small>
+                          </div>
+                          <p className="line-clamp-2 min-h-10 text-sm wrap-anywhere text-muted-foreground">
+                            {l.tasks.find((t) => !t.done)?.title ||
+                              l.goal ||
+                              '填写研究目标，记录下一步'}
+                          </p>
+                          <div className="rd-bar mt-auto">
+                            <small>{sessions.length} 会话</small>
+                            {count > 0 && (
+                              <span className="text-xs text-destructive">{count} 待处理</span>
+                            )}
+                            <ArrowRight className="ml-auto size-4" />
+                          </div>
+                        </button>
+                      </LineMenu>
                     )
                   })}
                   {!lanes.length && !archive && (

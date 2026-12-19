@@ -1,14 +1,15 @@
+import { recentLines } from './recent-lines'
 import { createNonSecureContextUuid } from '../../../shared/identifiers/non-secure-context-uuid'
 import { create } from 'zustand'
 import { useMemo } from 'react'
 import { useAppStoreKey } from '@/store/use-app-store-keys'
 import { appStoreActions as actions } from '@/store/actions'
-import { launchAgentInNewTabWithOutcome } from '@/lib/agent-session/launch/new-tab/launch-agent-in-new-tab'
 import { chatPaneAddressTabId } from '../../../shared/agent-session/view/chat-pane-address'
 import type { Worktree } from '../../../shared/worktree/types'
 import type { Repo } from '../../../shared/repository/repo-types'
 import type { Tab } from '../../../shared/workspace-layout/tab-groups/tab-types'
 import type { AgentStatusEntry } from '../../../shared/agent-status/contracts/agent-status-types'
+import { cloudUuid } from '../../../shared/research-cloud'
 
 export const phases = ['准备', '推进中', '等待', '已完成']
 export type Line = {
@@ -20,6 +21,7 @@ export type Line = {
   notes: string
   workspace?: string
   archived?: boolean
+  activeAt?: number
 }
 export function line(name: string): Line {
   return { id: createNonSecureContextUuid(), name, goal: '', phase: 0, tasks: [], notes: '' }
@@ -31,12 +33,15 @@ export type Link = {
   uuid?: string
   provider?: string
   pin?: boolean
+  cloudChat?: { treeId: string; updated: number; environment?: string }
 }
 export type CloudEntry = { id: string; title: string; updatedAt: number }
 type Library = { cloud?: CloudEntry[]; lines: Record<string, Line[]>; links: Record<string, Link> }
-type Page = 'home' | 'line' | 'waiting' | 'working' | 'cloud' | 'all' | 'archive'
+type Page = 'home' | 'recent' | 'line' | 'waiting' | 'working' | 'cloud' | 'all' | 'archive'
 type Panel = 'edit' | 'launch' | 'cloud' | CloudEntry
 type State = {
+  chatKey?: string
+  cloudRuns: Record<string, string>
   panel?: Panel
   library: Library
   page: Page
@@ -63,6 +68,7 @@ function load(): Pick<State, 'library' | 'error'> {
 const initial = load()
 export const useDesk = create<State>(() => ({
   ...initial,
+  cloudRuns: {},
   page: 'home',
   project: '',
   lineId: '',
@@ -91,6 +97,7 @@ window.addEventListener('storage', (e) => {
 })
 export function changeLine(repo: string, item: Line) {
   save((d) => {
+    item = { ...item, activeAt: Date.now() }
     const list = d.lines[repo] ?? []
     d.lines[repo] = list.some((l) => l.id === item.id)
       ? list.map((l) => (l.id === item.id ? item : l))
@@ -98,28 +105,61 @@ export function changeLine(repo: string, item: Line) {
     return d
   })
 }
+function recordVisit(project: string, id: string) {
+  if (!id || id === 'new') {
+    return
+  }
+  save((data) => {
+    const item = data.lines[project]?.find((l) => l.id === id)
+    if (item && !item.archived) {
+      item.activeAt = Date.now()
+    }
+    return data
+  })
+}
 export function link(key: string, changes: Partial<Link>) {
   save((d) => {
     if (changes.uuid) {
       for (const [old, ref] of Object.entries(d.links)) {
-        if (old !== key && ref.uuid === changes.uuid && old.split('/')[0] === key.split('/')[0]) {
+        if (
+          !ref.cloudChat &&
+          old !== key &&
+          ref.uuid === changes.uuid &&
+          old.split('/')[0] === key.split('/')[0]
+        ) {
           delete ref.uuid
         }
       }
     }
     d.links[key] = { ...d.links[key], ...changes, line: changes.line ?? d.links[key]?.line ?? '' }
+    const item = d.lines[key.split('/')[0]]?.find((l) => l.id === d.links[key].line)
+    if (item) {
+      item.activeAt = Date.now()
+    }
     return d
   })
 }
 export function go(page: Page, project = '', lineId = '', panel?: Panel) {
+  if (page === 'line') {
+    recordVisit(project, lineId)
+  }
   actions.setActiveView('terminal')
   actions.setSidebarOpen(true)
-  patch({ page, project, lineId, panel, visible: true, native: false, query: '' })
+  patch({
+    page,
+    project,
+    lineId,
+    panel,
+    visible: true,
+    native: false,
+    query: '',
+    chatKey: undefined
+  })
 }
 export type Row = {
   project: Repo
   tree: Worktree
-  tab: Tab
+  tab?: Tab
   key: string
   meta: Link
   title: string
@@ -130,6 +170,7 @@ export type Row = {
 }
 export function useLibrary() {
   const data = useDesk((x) => x.library)
+  const cloudRuns = useDesk((x) => x.cloudRuns)
   const repos = useAppStoreKey('repos')
   const worktrees = useAppStoreKey('worktreesByRepo')
   const groups = useAppStoreKey('unifiedTabsByWorktree')
@@ -146,6 +187,28 @@ export function useLibrary() {
       }
     }
     for (const project of projects) {
+      const trees = worktrees[project.id] ?? []
+      for (const [key, meta] of Object.entries(data.links)) {
+        if (!key.startsWith(`${project.id}/cloud/`) || !meta.cloudChat) {
+          continue
+        }
+        const tree =
+          trees.find((t) => t.id === meta.cloudChat?.treeId) ?? trees.find((t) => t.isMainWorktree)
+        if (!tree) {
+          continue
+        }
+        rows.push({
+          project,
+          tree,
+          key,
+          meta,
+          title: meta.name || '新云对话',
+          provider: 'Codex Cloud · Chat',
+          state: cloudRuns[key] ?? 'idle',
+          prompt: '',
+          timestamp: meta.cloudChat.updated
+        })
+      }
       for (const tree of worktrees[project.id] ?? []) {
         for (const tab of groups[tree.id] ?? []) {
           if (tab.executionHostId && tree.hostId && tab.executionHostId !== tree.hostId) {
@@ -184,94 +247,34 @@ export function useLibrary() {
       }
     }
     rows.sort((a, b) => Number(!!b.meta.pin) - Number(!!a.meta.pin) || b.timestamp - a.timestamp)
-    return { projects, rows, worktrees, lines: data.lines, epoch }
-  }, [repos, worktrees, groups, data, states, epoch])
+    const recent = recentLines(projects, rows, data.lines)
+    return { projects, rows, worktrees, lines: data.lines, epoch, recent }
+  }, [repos, worktrees, groups, data, states, epoch, cloudRuns])
 }
 export const waiting = (r: Row) => r.state === 'waiting' || r.state === 'blocked'
-function activate(tree: Worktree) {
+export function activate(tree: Worktree) {
   actions.setActiveView('terminal')
   actions.setActiveWorktree(tree.id, tree.hostId, { skipActivationSpawn: true })
-  patch({ visible: false, native: false, panel: undefined, project: tree.repoId })
+  patch({
+    visible: false,
+    native: false,
+    panel: undefined,
+    project: tree.repoId,
+    chatKey: undefined
+  })
 }
 export function openRow(r: Row) {
+  if (!r.tab) {
+    showCloud(r.key, r.project.id, r.meta.line)
+    return
+  }
+  recordVisit(r.project.id, r.meta.line)
   activate(r.tree)
   actions.activateTab(r.tab.id, { worktreeId: r.tree.id, recordFocus: true })
   patch({ lineId: r.meta.line })
 }
-export const uuid = /^[a-f0-9]{8}-(?:[a-f0-9]{4}-){3}[a-f0-9]{12}$/i
-export type Mode =
-  | 'codex'
-  | 'antigravity'
-  | 'claude'
-  | 'gemini'
-  | 'chat'
-  | 'cloud'
-  | 'resume'
-  | 'terminal'
-  | 'localResume'
-export function launch(tree: Worktree, lane: string, mode: Mode, id = '', name = '') {
-  const cloud = mode === 'resume' || mode === 'cloud'
-  if (id && (!uuid.test(id) || mode !== 'resume')) {
-    return
-  }
-  const remote = tree.runtimeOwnerEnvironmentId || (tree.hostId && tree.hostId !== 'local')
-  if (cloud && remote) {
-    patch({ error: '请从本机仓库连接 Codex Cloud。' })
-    return
-  }
-  const exe = navigator.userAgent.includes('Windows') && !remote ? 'codex.exe' : 'codex'
-  const label = mode === 'resume' ? '云端历史' : mode === 'cloud' ? '新云会话' : '本地历史'
-  try {
-    activate(tree)
-    patch({ lineId: lane, error: '' })
-    const remember = (tab: string, provider: string) =>
-      link(`${tree.repoId}/${tab}`, {
-        line: lane,
-        provider,
-        cloud,
-        uuid: id || undefined,
-        name: name.trim() || undefined
-      })
-    if (cloud || mode === 'terminal' || mode === 'localResume') {
-      const command =
-        mode === 'terminal'
-          ? ''
-          : exe +
-            (mode === 'cloud'
-              ? ' --cloud'
-              : mode === 'resume'
-                ? ` resume --cloud${id ? ` ${id}` : ''}`
-                : ' resume')
-      const tab = actions.createTab(
-        tree.id,
-        undefined,
-        undefined,
-        command ? { quickCommandLabel: label, pendingStartup: { command } } : undefined
-      )
-      actions.setActiveTabType('terminal', tree.id)
-      remember(tab.id, cloud ? 'Codex Cloud' : mode === 'terminal' ? '终端' : 'Codex')
-      return
-    }
-    const agent = mode === 'chat' ? 'codex' : mode
-    const result = launchAgentInNewTabWithOutcome({
-      agent,
-      worktreeId: tree.id,
-      workspaceExecutionHostId: tree.hostId,
-      requestId: createNonSecureContextUuid(),
-      requestedSurface: mode === 'chat' ? 'chat' : 'terminal'
-    })
-    if (!result || 'refused' in result) {
-      throw new Error('启动未完成，请检查 Orca 的 Agent 与账号设置。')
-    }
-    if (result.surface.kind !== 'host-published') {
-      remember(result.surface.tabId, agent)
-    }
-    void result.structuredSettlement?.then((outcome) => {
-      if (outcome.kind === 'structured') {
-        remember(`chat/${outcome.sessionId}`, agent)
-      }
-    })
-  } catch (e) {
-    patch({ visible: true, error: e instanceof Error ? e.message : '会话启动失败' })
-  }
+export const uuid = cloudUuid
+export function showCloud(key: string, project: string, lane: string) {
+  go(lane ? 'line' : 'cloud', project, lane)
+  patch({ chatKey: key })
 }

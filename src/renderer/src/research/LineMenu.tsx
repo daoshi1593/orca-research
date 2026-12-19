@@ -31,10 +31,11 @@ type Props = {
   project: string
   line: Line | null
   siblings: Line[]
+  recent?: boolean
   children: ReactElement
 }
 
-export function LineMenu({ project, line, siblings, children }: Props) {
+export function LineMenu({ project, line, siblings, children, recent }: Props) {
   if (!line) {
     return children
   }
@@ -44,7 +45,7 @@ export function LineMenu({ project, line, siblings, children }: Props) {
     save((data) => {
       const current = data.lines[project]?.find((l) => l.id === id)
       if (current) {
-        Object.assign(current, changes)
+        Object.assign(current, changes, { activeAt: Date.now() })
       }
       return data
     })
@@ -131,7 +132,7 @@ export function LineMenu({ project, line, siblings, children }: Props) {
             </ContextMenuRadioGroup>
           </ContextMenuSubContent>
         </ContextMenuSub>
-        {!archived && siblings.length > 1 && (
+        {!recent && !archived && siblings.length > 1 && (
           <ContextMenuSub>
             <ContextMenuSubTrigger>
               <ListOrdered />

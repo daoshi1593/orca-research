@@ -1,3 +1,5 @@
+import { launch } from './launch'
+import { RecentLines } from './RecentLines'
 import { Projects } from './Projects'
 import { LineEditor } from './LineEditor'
 import { Progress } from './Progress'
@@ -26,7 +28,6 @@ import {
   useDesk,
   useLibrary,
   waiting,
-  launch,
   link,
   uuid,
   changeLine,
@@ -34,9 +35,11 @@ import {
 } from './desk'
 import type { CloudEntry } from './desk'
 import { Session } from './Session'
+import { CloudChat } from './CloudChat'
 
 const titles = {
   home: '项目总览',
+  recent: '最近活跃主线',
   line: '未归类',
   waiting: '待我处理',
   working: '进行中',
@@ -45,10 +48,13 @@ const titles = {
   archive: '已归档主线'
 }
 export function ResearchDesk() {
-  const { visible, native } = useDesk()
+  const { visible, native, chatKey, library } = useDesk()
   const view = useAppStoreKey('activeView')
   if (!visible || native || view !== 'terminal') {
     return null
+  }
+  if (chatKey && library.links[chatKey]?.cloudChat) {
+    return <CloudChat key={chatKey} chatKey={chatKey} />
   }
   return <DeskBody />
 }
@@ -63,6 +69,7 @@ function DeskBody() {
   const selected = project && repo?.id === project ? repo : undefined
   const item = selected && lines[selected.id]?.find((l) => l.id === lineId)
   const home = page === 'home'
+  const recent = page === 'recent'
   const atLine = page === 'line'
   const archive = page === 'archive'
   const q = query.trim().toLowerCase()
@@ -193,7 +200,7 @@ function DeskBody() {
                   新建主线
                 </Button>
               )}
-              {repo && !archive && !item?.archived && (
+              {repo && !archive && !recent && !item?.archived && (
                 <Button size="sm" onClick={() => start(true)}>
                   <Plus />
                   {page === 'cloud' ? '连接云端' : '新建会话'}
@@ -222,13 +229,13 @@ function DeskBody() {
             )}
             {page === 'cloud' && (
               <p className="my-4 text-muted-foreground">
-                这里显示已在工作台打开的云端标签。选择「连接云端 → 云端历史」可在 Codex
-                原生选择器中查找账号下的其他对话。
+                选择「连接云端 → 新建云对话」使用 Chat。可用下方索引或会话 UUID
+                续聊，完整历史在「云端历史」终端中查看。
               </p>
             )}
-            <Projects lib={lib} />
+            {recent ? repo && <RecentLines lib={lib} /> : <Projects lib={lib} />}
             {item && <Progress key={item.id} item={item} repo={project} />}
-            {!archive && repo && (
+            {!archive && !recent && repo && (
               <>
                 <div className="rd-bar mt-7 mb-2">
                   <h2 className="mr-auto">
@@ -319,7 +326,7 @@ function DeskBody() {
                 {library.cloud
                   .filter((x) => uuid.test(x.id) && matches((x.title ?? '') + x.id))
                   .map((x) => {
-                    const live = rows.find((r) => r.meta.uuid === x.id)
+                    const live = rows.find((r) => r.meta.cloudChat && r.meta.uuid === x.id)
                     return (
                       <button
                         key={x.id}

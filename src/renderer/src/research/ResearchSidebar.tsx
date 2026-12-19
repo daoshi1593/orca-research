@@ -1,6 +1,7 @@
+import { ResearchNavigation } from './ResearchNavigation'
 import { LineMenu } from './LineMenu'
 import { ResearchUpdate } from './ResearchUpdate'
-import { useState } from 'react'
+import { useId, useState } from 'react'
 import {
   ArrowLeft,
   Blocks,
@@ -9,14 +10,9 @@ import {
   ChevronRight,
   Cloud,
   FolderGit2,
-  Inbox,
-  Layers,
   ListFilter,
-  MessagesSquare,
-  Orbit,
   Plus,
   Archive,
-  Activity,
   Pin,
   PanelLeft
 } from 'lucide-react'
@@ -52,41 +48,20 @@ export function NativeToggle() {
   )
 }
 export function ResearchSidebar() {
-  const { projects, rows, lines } = useLibrary()
-  const { page, project, lineId, visible } = useDesk()
+  const lib = useLibrary()
+  const { projects, rows, lines } = lib
+  const { page, project, lineId, visible, chatKey } = useDesk()
   const [collapsed, set] = useState<string[]>([])
   const [expanded, show] = useState<string[]>([])
+  const [toolsOpen, setToolsOpen] = useState(false)
+  const toolsId = useId()
   const active = project || projects[0]?.id
   const toggle = (key: string) =>
     set((list) => (list.includes(key) ? list.filter((x) => x !== key) : [...list, key]))
-  const nav = [
-    ['home', Layers, '项目总览', projects.length],
-    ['waiting', Inbox, '待我处理', rows.filter(waiting).length],
-    ['working', Activity, '进行中', rows.filter((r) => r.state === 'working').length],
-    ['all', MessagesSquare, '全部会话', rows.length],
-    ['cloud', Cloud, 'Codex Cloud', rows.filter((r) => r.meta.cloud).length]
-  ] as const
   return (
     <div className="rd-side rd flex min-h-0 flex-1 flex-col">
-      <div className="flex items-center gap-2 px-3 pt-3 pb-4 font-semibold">
-        <Orbit className="size-5" />
-        Orca <span className="font-normal text-muted-foreground">Research</span>
-      </div>
-      <div className="space-y-0.5">
-        {nav.map(([id, Icon, title, count]) => (
-          <button
-            key={id}
-            className="rd-nav"
-            data-active={visible && page === id && !project}
-            onClick={() => go(id)}
-          >
-            <Icon />
-            {title}
-            <span className="rd-count">{count}</span>
-          </button>
-        ))}
-      </div>
-      <div className="mt-5 mb-1 flex items-center px-2 text-xs font-medium text-muted-foreground">
+      <ResearchNavigation lib={lib} />
+      <div className="mt-2 mb-1 flex items-center px-2 text-xs font-medium text-muted-foreground">
         项目
         <Button
           variant="ghost"
@@ -191,6 +166,7 @@ export function ResearchSidebar() {
                               key={r.key}
                               className="rd-nav pl-6 text-muted-foreground"
                               title={r.title}
+                              data-active={r.key === chatKey}
                               onClick={() => openRow(r)}
                             >
                               <Status row={r} />
@@ -228,16 +204,29 @@ export function ResearchSidebar() {
             返回研究主线
           </button>
         )}
-        <button className="rd-nav" onClick={() => go('archive')}>
-          <Archive />
-          已归档主线
-        </button>
-        <ResearchUpdate />
-        <button className="rd-nav" onClick={() => patch({ native: true, visible: false })}>
-          <Blocks />
-          原生工作区
-          <ListFilter className="ml-auto" />
-        </button>
+        <Button
+          variant="ghost-inset"
+          size="sm"
+          className="rd-nav justify-start"
+          aria-expanded={toolsOpen}
+          aria-controls={toolsId}
+          onClick={() => setToolsOpen((open) => !open)}
+        >
+          {toolsOpen ? <ChevronDown /> : <ChevronRight />}
+          更多工具
+        </Button>
+        <div id={toolsId} hidden={!toolsOpen}>
+          <button className="rd-nav" onClick={() => go('archive')}>
+            <Archive />
+            已归档主线
+          </button>
+          <ResearchUpdate />
+          <button className="rd-nav" onClick={() => patch({ native: true, visible: false })}>
+            <Blocks />
+            原生工作区
+            <ListFilter className="ml-auto" />
+          </button>
+        </div>
       </div>
     </div>
   )

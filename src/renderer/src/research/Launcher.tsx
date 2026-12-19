@@ -1,3 +1,4 @@
+import { launch, type Mode } from './launch'
 import { useState } from 'react'
 import {
   MessageSquare,
@@ -17,8 +18,8 @@ import {
   DialogHeader,
   DialogTitle
 } from '@/components/ui/dialog'
-import { launch, link, openRow, useDesk, uuid } from './desk'
-import type { useLibrary, Line, Mode, CloudEntry } from './desk'
+import { link, openRow, useDesk, uuid } from './desk'
+import type { useLibrary, Line, CloudEntry } from './desk'
 type Library = ReturnType<typeof useLibrary>
 type Project = Library['projects'][number]
 const modes = [
@@ -29,8 +30,9 @@ const modes = [
   ['gemini', Terminal, 'Gemini CLI', '命令行会话'],
   ['terminal', Terminal, '终端', '打开当前工作目录'],
   ['localResume', History, '本地历史', '恢复 Codex 会话'],
-  ['cloud', CloudUpload, '新建云会话', '选择 OpenAI 云环境'],
-  ['resume', Cloud, '云端历史', '搜索、预览、恢复云会话']
+  ['cloud', CloudUpload, '新建云对话', 'Chat · 选择云环境后发送'],
+  ['resume', Cloud, '云端历史', '终端 · 搜索和查看完整历史'],
+  ['cloudTerminal', Terminal, '云端终端', 'CLI · 交互式选择环境']
 ] as const
 export function Launcher({
   repo,
@@ -71,7 +73,9 @@ export function Launcher({
     if (!tree) {
       return
     }
-    const existing = ref && lib.rows.find((r) => r.meta.uuid === ref && r.project.id === project.id)
+    const existing =
+      ref &&
+      lib.rows.find((r) => r.meta.cloudChat && r.meta.uuid === ref && r.project.id === project.id)
     if (existing) {
       close()
       link(existing.key, { ...existing.meta, line: lineId, name: name || existing.meta.name })
@@ -151,12 +155,14 @@ export function Launcher({
         {!preset && (
           <div className="grid grid-cols-2 gap-2 sm:grid-cols-3">
             {modes
-              .filter(([m]) => !cloud || m === 'cloud' || m === 'resume')
+              .filter(([m]) => !cloud || m === 'cloud' || m === 'resume' || m === 'cloudTerminal')
               .map(([m, Icon, label, hint]) => (
                 <button
                   key={m}
                   className="rd-action disabled:opacity-40"
-                  disabled={!tree || (remote && (m === 'cloud' || m === 'resume'))}
+                  disabled={
+                    !tree || (remote && (m === 'cloud' || m === 'resume' || m === 'cloudTerminal'))
+                  }
                   onClick={() => start(m)}
                 >
                   <Icon />
@@ -206,7 +212,7 @@ export function Launcher({
                 disabled={!tree || !uuid.test(id)}
                 onClick={() => start('resume', id)}
               >
-                绑定并打开
+                用 Chat 续聊
               </Button>
             </div>
             {id && !uuid.test(id) && <small>需要完整的会话 UUID。</small>}

@@ -67,6 +67,9 @@ function apply(dest, pin, git) {
     "src/shared/research-cloud.ts",
     "src/main/updater/research-update.ts",
     "src/renderer/src/research",
+    "research/check-types.cjs",
+    "research/build.cjs",
+    "research/build-job.ps1",
     "research/pack.cjs",
   ];
   for (const name of added) {

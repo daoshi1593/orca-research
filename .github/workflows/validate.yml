@@ -1,0 +1,41 @@
+name: Validate Research
+on:
+  pull_request:
+    paths:
+      - '.github/workflows/validate.yml'
+      - 'upstream.json'
+      - 'research/**'
+      - 'scripts/**'
+      - 'src/**'
+permissions:
+  contents: read
+concurrency:
+  group: validate-${{ github.event.pull_request.number }}
+  cancel-in-progress: true
+jobs:
+  renderer:
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    env:
+      NODE_OPTIONS: --max-old-space-size=4096
+      GOMEMLIMIT: 9GiB
+      GOMAXPROCS: '2'
+      RAYON_NUM_THREADS: '2'
+      ROLLDOWN_WORKER_THREADS: '2'
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
+        with:
+          node-version: '24'
+      - name: Assemble and check the pinned release
+        run: |
+          node scripts/prepare.cjs "$RUNNER_TEMP/orca"
+          npm install --global pnpm@12.18.0
+          cd "$RUNNER_TEMP/orca"
+          pnpm install --ignore-scripts --frozen-lockfile
+          pnpm run build:electron-vite
+          node node_modules/oxlint/bin/oxlint src/main/updater/research-update.ts src/main/codex/research-cloud.ts src/shared/research-cloud.ts src/renderer/src/research
+          node config/scripts/typecheck/project-execution/run-typecheck-projects-in-parallel.mjs --project=config/tsconfig.tc.web.json --compiler=native --checkers=1
+          git diff --exit-code

@@ -75,7 +75,11 @@ function apply(dest, pin, git) {
   for (const name of added) {
     const target = path.join(dest, name);
     if (fs.existsSync(target)) throw new Error("Upstream already owns " + name);
-    fs.cpSync(path.join(repo, name), target, { recursive: true, errorOnExist: true, force: false });
+    if (name.endsWith(".ps1")) {
+      fs.writeFileSync(target, fs.readFileSync(path.join(repo, name), "utf8").replaceAll("\r\n", "\n"), { flag: "wx" });
+    } else {
+      fs.cpSync(path.join(repo, name), target, { recursive: true, errorOnExist: true, force: false });
+    }
   }
   git("add", "-u");
   git("add", "--", ...added);

@@ -126,6 +126,7 @@ export function useCloudHistory(
         }
         setVerified(thread)
       } while (cursor)
+      return undefined
     }
     setLoading(true)
     setFailure(undefined)

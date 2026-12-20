@@ -29,6 +29,7 @@ export function googleConversation(input: string) {
     if (mode) {
       return { mode, url: url.origin + path } as const
     }
+    return undefined
   } catch {
     return undefined
   }

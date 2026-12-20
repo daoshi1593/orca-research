@@ -80,7 +80,9 @@ function apply(dest, pin, git) {
     const target = path.join(dest, name);
     if (fs.existsSync(target)) throw new Error("Upstream already owns " + name);
     if (name.endsWith(".ps1") || name.endsWith(".cjs")) {
-      fs.writeFileSync(target, fs.readFileSync(path.join(repo, name), "utf8").replaceAll("\r\n", "\n"), { flag: "wx" });
+      fs.mkdirSync(path.dirname(target), { recursive: true });
+      const script = fs.readFileSync(path.join(repo, name), "utf8").replaceAll("\r\n", "\n");
+      fs.writeFileSync(target, script, { flag: "wx" });
     } else {
       fs.cpSync(path.join(repo, name), target, { recursive: true, errorOnExist: true, force: false });
     }

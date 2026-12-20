@@ -26,6 +26,17 @@ if (
   throw new Error("Expected fresh matching release copy in a new build directory");
 if (!fs.existsSync(join(root, "out/renderer/index.html")))
   throw new Error("Renderer build incomplete");
+// A developer distribution may supply an independently built reader. Never
+// bundle the local runtime override, which can be a private test executable.
+const reader = process.env.ORCA_RESEARCH_PACKAGE_READER;
+if (reader) {
+  const digest = process.env.ORCA_RESEARCH_PACKAGE_READER_SHA256;
+  if (!path.isAbsolute(reader) || path.basename(reader) !== "orca-cloud-reader.exe" ||
+      !fs.lstatSync(reader).isFile() || !/^[a-f0-9]{64}$/.test(digest || "") ||
+      require("node:crypto").createHash("sha256").update(fs.readFileSync(reader)).digest("hex") !== digest)
+    throw new Error("Invalid cloud reader artifact");
+  fs.copyFileSync(reader, join(dest, "bin", path.basename(reader)), fs.constants.COPYFILE_EXCL);
+}
 const staging = join(data, "staging");
 if (!fs.existsSync(join(staging, "out", "cli", "index.js"))) {
   fs.cpSync(src + ".unpacked", staging, { recursive: true });

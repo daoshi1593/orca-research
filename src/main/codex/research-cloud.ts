@@ -1,3 +1,4 @@
+import { verifyCloudAccount } from './research-cloud-history'
 import { app } from 'electron'
 import type { WebContents } from 'electron'
 import { spawn } from 'node:child_process'
@@ -47,12 +48,54 @@ export async function sendCloud(owner: WebContents, input: CloudSend) {
   ) {
     throw new Error('消息格式无效')
   }
+  if (input.provider === 'antigravity') {
+    if (
+      thread !== undefined &&
+      (typeof thread !== 'string' || !cloudUuid.test(thread) || environment !== undefined)
+    ) {
+      throw new Error('请确认 Antigravity 云会话 ID。')
+    }
+    const lock = thread && `agy/${thread.toLowerCase()}`
+    if (owner.isDestroyed() || running.has(request) || (lock && threads.has(lock))) {
+      throw new Error('窗口已关闭或云对话正在运行，未重复发送。')
+    }
+    const controller = new AbortController()
+    const stop = () => controller.abort()
+    running.set(request, { owner: owner.id, stop })
+    if (lock) {
+      threads.add(lock)
+    }
+    owner.once('destroyed', stop)
+    owner.once('render-process-gone', stop)
+    try {
+      const { runAntigravity } = await import('../antigravity/research-remote')
+      await runAntigravity(input, controller.signal, (event) => {
+        if (!owner.isDestroyed() && !controller.signal.aborted) {
+          owner.send('research:cloudEvent', event)
+        }
+      })
+    } finally {
+      owner.off('destroyed', stop)
+      owner.off('render-process-gone', stop)
+      running.delete(request)
+      if (lock) {
+        threads.delete(lock)
+      }
+    }
+    return
+  }
+  if (input.provider !== undefined && input.provider !== 'codex') {
+    throw new Error('未知云服务。')
+  }
   if (
     thread !== undefined
       ? typeof thread !== 'string' || !cloudUuid.test(thread) || environment !== undefined
       : typeof environment !== 'string' || !validEnvironment.test(environment)
   ) {
     throw new Error('请确认云环境或会话 ID')
+  }
+  if (input.account !== undefined && !(await verifyCloudAccount(owner, input.account))) {
+    throw new Error('Codex 账号或工作区已变化，请切回原账号并刷新历史。')
   }
   const [dir] = await readWindowsCodexAppBinDirectoriesAsync()
   if (!dir) {

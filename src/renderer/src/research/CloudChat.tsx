@@ -1,3 +1,4 @@
+import { reasons, useCloudHistory } from './cloud-history'
 import { empty, transcripts, update, send } from './cloud-transcript'
 import { useEffect, useRef, useState } from 'react'
 import { ArrowLeft, ArrowUp, Cloud, Copy, LoaderCircle, Square, Trash2 } from 'lucide-react'
@@ -13,7 +14,19 @@ export function CloudChat({ chatKey }: { chatKey: string }) {
   const row = rows.find((r) => r.key === chatKey)
   const { project, lineId, error, library } = useDesk()
   const meta = library.links[chatKey]
-  const { request, draft, messages, progress } = transcripts((s) => s[chatKey] ?? empty)
+  const agy = meta.cloudChat?.provider === 'antigravity'
+  const label = agy ? 'Antigravity' : 'Codex Cloud'
+  const {
+    request,
+    draft,
+    messages: stored,
+    progress,
+    preview
+  } = transcripts((s) => s[chatKey] ?? empty)
+  const thread = agy ? undefined : meta.uuid?.toLowerCase()
+  const { loading, failure, visible, refresh } = useCloudHistory(chatKey, thread, request)
+  const messages = visible ? stored : empty.messages
+  const follow = useRef(true)
   const [targets, setTargets] = useState<CloudTarget[]>([])
   const [choice, choose] = useState(meta.cloudChat?.environment ?? '')
   const [custom, setCustom] = useState('')
@@ -22,6 +35,9 @@ export function CloudChat({ chatKey }: { chatKey: string }) {
   const end = useRef<HTMLDivElement>(null)
   const api = window.api.updater.researchCloud
   useEffect(() => {
+    if (agy) {
+      return
+    }
     let active = true
     api
       ?.targets()
@@ -34,17 +50,25 @@ export function CloudChat({ chatKey }: { chatKey: string }) {
     return () => {
       active = false
     }
-  }, [api])
+  }, [api, agy])
   useEffect(() => {
-    end.current?.scrollIntoView({ block: 'end' })
-  }, [messages, progress])
+    if (follow.current || request) {
+      end.current?.scrollIntoView({ block: 'end' })
+    }
+  }, [messages, progress, preview, request])
   function back() {
     go(lineId ? 'line' : 'cloud', project, lineId)
   }
   const recommended = targets.find((t) => t.name === row?.project.displayName)?.id
   const selected = choice || recommended || ''
-  const env = selected === 'custom' ? custom.trim() : selected
-  const enabled = !!api && !!draft.trim() && !request && !!(meta.uuid || validEnvironment.test(env))
+  const env = agy ? choice.trim() : selected === 'custom' ? custom.trim() : selected
+  const enabled =
+    !!api &&
+    !loading &&
+    visible &&
+    !!draft.trim() &&
+    !request &&
+    !!(agy || meta.uuid || validEnvironment.test(env))
   const envName = targets.find((t) => t.id === env)?.name
   const copy = async (text: string) => {
     try {
@@ -56,7 +80,7 @@ export function CloudChat({ chatKey }: { chatKey: string }) {
     }
   }
   return (
-    <section className="rd rd-desk flex flex-col" aria-label="Codex Cloud 对话">
+    <section className="rd rd-desk flex flex-col" aria-label={`${label} 对话`}>
       <header className="flex shrink-0 items-center gap-2 border-b px-3 py-2">
         <Button size="icon-sm" variant="ghost" aria-label="返回主线或云对话列表" onClick={back}>
           <ArrowLeft />
@@ -65,6 +89,11 @@ export function CloudChat({ chatKey }: { chatKey: string }) {
         <span className="truncate font-semibold">{meta.name || '新云对话'}</span>
         <span className="truncate text-xs text-muted-foreground">{row?.project.displayName}</span>
         <div className="ml-auto flex shrink-0 items-center gap-1">
+          {thread && (
+            <Button size="xs" variant="ghost" disabled={loading || !!request} onClick={refresh}>
+              {loading ? '正在同步…' : '刷新历史'}
+            </Button>
+          )}
           {meta.uuid && (
             <Button
               size="xs"
@@ -111,16 +140,35 @@ export function CloudChat({ chatKey }: { chatKey: string }) {
           )}
         </div>
       </header>
-      <div className="min-h-0 flex-1 overflow-auto scrollbar-sleek">
+      <div
+        className="min-h-0 flex-1 overflow-auto scrollbar-sleek"
+        onScroll={(e) => {
+          const el = e.currentTarget
+          follow.current = el.scrollHeight - el.clientHeight - el.scrollTop < 80
+        }}
+      >
         <div className="mx-auto flex min-h-full max-w-3xl flex-col gap-6 px-5 py-7" role="log">
-          {!messages.length && (
+          {loading && !messages.length && (
+            <div
+              role="status"
+              className="my-auto flex items-center justify-center gap-2 text-muted-foreground"
+            >
+              <LoaderCircle className="size-4 animate-spin" />
+              正在读取云端历史…
+            </div>
+          )}
+          {!messages.length && !loading && !failure && !request && (
             <div className="my-auto space-y-3 text-center">
               <Cloud className="mx-auto size-8 text-muted-foreground" />
               <h1>{meta.uuid ? '继续云端对话' : '在云环境中工作'}</h1>
               <p className="mx-auto max-w-md text-muted-foreground">
-                {meta.uuid
-                  ? '云端保留原会话上下文。这里显示本次打开研究版后收发的消息，完整记录请在「云端历史」查看。'
-                  : '确认下方云环境后发送第一条消息。本机未提交的文件不会自动同步。'}
+                {agy
+                  ? meta.uuid
+                    ? '使用本机 agy 登录继续远程会话。这里显示本次打开后收发的消息。'
+                    : '使用本机 agy 登录。留空使用默认云项目，本机文件不会自动上传。'
+                  : meta.uuid
+                    ? '此会话暂无可显示的消息。可刷新历史或发送新消息。'
+                    : '确认下方云环境后发送第一条消息。本机未提交的文件不会自动同步。'}
               </p>
             </div>
           )}
@@ -140,7 +188,7 @@ export function CloudChat({ chatKey }: { chatKey: string }) {
               <div key={i}>
                 <div className="mb-2 flex items-center gap-2 text-xs font-medium text-muted-foreground">
                   <Cloud className="size-4" />
-                  Codex Cloud
+                  {label}
                 </div>
                 <div className="rd-answer">
                   <Markdown
@@ -166,6 +214,7 @@ export function CloudChat({ chatKey }: { chatKey: string }) {
               </div>
             )
           )}
+          {preview && <div className="whitespace-pre-wrap wrap-anywhere">{preview}</div>}
           {progress && (
             <div role="status" className="flex items-center gap-2 text-muted-foreground">
               <LoaderCircle className="size-4 animate-spin" />
@@ -176,6 +225,14 @@ export function CloudChat({ chatKey }: { chatKey: string }) {
         </div>
       </div>
       <div className="mx-auto w-full max-w-3xl shrink-0 px-5 pb-4">
+        {failure && (
+          <div role="alert" className="mb-2 flex items-center gap-2 text-destructive">
+            {reasons[failure]}
+            <Button size="xs" variant="outline" onClick={refresh}>
+              重试
+            </Button>
+          </div>
+        )}
         {error && (
           <div role="alert" className="text-destructive">
             {error}
@@ -187,7 +244,7 @@ export function CloudChat({ chatKey }: { chatKey: string }) {
             variant="composite"
             rows={3}
             maxLength={64000}
-            placeholder="给 Codex Cloud 发消息，Shift + Enter 换行"
+            placeholder={`给 ${label} 发消息，Shift + Enter 换行`}
             className="max-h-44"
             value={draft}
             onChange={(e) => update(chatKey, { draft: e.target.value })}
@@ -207,8 +264,22 @@ export function CloudChat({ chatKey }: { chatKey: string }) {
           />
           <div className="mt-2 flex flex-wrap items-center gap-2 text-xs text-muted-foreground">
             <Cloud className="size-4" />
-            Codex Cloud
-            {meta.uuid ? (
+            {label}
+            {agy ? (
+              meta.uuid ? (
+                <span>{env || '原云项目'}</span>
+              ) : (
+                <Input
+                  aria-label="Antigravity 云项目"
+                  className="min-w-24 flex-1"
+                  maxLength={96}
+                  placeholder="云项目名称（默认使用 CLI 项目）"
+                  disabled={!!request}
+                  value={choice}
+                  onChange={(e) => choose(e.target.value)}
+                />
+              )
+            ) : meta.uuid ? (
               <span>{envName || '原会话环境'}</span>
             ) : (
               <>

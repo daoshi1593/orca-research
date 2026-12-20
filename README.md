@@ -9,16 +9,40 @@ A Windows research workspace built on [Orca](https://github.com/stablyai/orca). 
 | 项目 | 关联已有的 Git 仓库，按工作目录组织研究 |
 | 主线 | 右键主线可新建会话、连接云端、编辑、切换阶段、排序或归档 |
 | 最近活跃主线 | 按最近活动时间跨项目排列，排除已归档主线 |
-| 会话 | 展开「会话」查看待处理、进行中、全部会话和 Codex Cloud |
+| 会话 | 展开「会话」查看待处理、进行中、全部会话和云对话 |
 | Codex Cloud | 从本机仓库新建云对话，或通过会话 UUID 或链接接续对话 |
 
 收起研究导航后仍可通过图标进入「项目总览」和「最近活跃主线」。侧栏底部的「更多工具」包含归档、更新和原生工作区入口。研究版在关闭自动更新 Agent CLI 时仅定期检查 Codex，启动本机会话时按所选工具检查，打开头像选择器时再检测图片生成能力。
 
+### Gemini 和 Antigravity
+
+「新建会话 → Gemini 对话」使用执行主机上的 Antigravity 登录和原生 Chat。安装了独立 Gemini CLI 时也可选择「Gemini CLI 对话」。无法启动原生聊天时会提示检查安装和登录。
+
+「云对话 → 连接云端」可使用本机已登录的 Antigravity CLI 新建或接续远程代理对话。需要支持 Remote Agents 的 Windows 版 agy 和相应的账户权限。消息由本机交互式 CLI 转发，界面显示本次打开后收发的内容。停止接收后远程任务可能继续运行。Gemini 网页对话和 Antigravity 远程项目也可在 Orca 浏览器中打开，主线可绑定 Google 对话链接。
+
 ### Codex Cloud
 
-使用已登录且支持云对话的 Windows 版 Codex。选择「新建云对话」后填写云环境 ID。也可在安装目录下的 `Research/research-cloud-environments.json` 保存常用环境，格式为包含 `id` 和 `name` 字符串的对象数组。无需在文件中填写凭据。仓库不包含预置环境、项目、会话或账户。
+使用已登录且支持云对话的 Windows 版 Codex。选择「Codex 云对话」后填写云环境 ID。也可在安装目录下的 `Research/research-cloud-environments.json` 保存常用环境，格式为包含 `id` 和 `name` 字符串的对象数组。无需在文件中填写凭据。仓库不包含预置环境、项目、会话或账户。
 
-对话面板通过 `codex exec --cloud` 和 `codex exec resume --cloud` 发送消息。本机未提交的改动不会自动上传。面板只显示本次打开研究版后收发的消息，完整记录可通过「云端历史」查看。停止本地接收后，云端任务仍可能运行。重试前请先核对云端状态。
+对话面板通过 `codex exec --cloud` 和 `codex exec resume --cloud` 发送消息。本机未提交的改动不会自动上传。打开已有会话时，安装了读取器的版本会按会话 ID 自动加载历史，支持分页、刷新、重试和消息去重。主线保存账号摘要，消息正文留在窗口内存里。读取器仅支持其能验证的个人 Codex 登录。受管工作区、定制网络端点或无读取器时可使用「Codex 历史」终端。停止本地接收后，云端任务仍可能运行。重试前请先核对云端状态。
+
+### 启用云历史读取器
+
+从仓库根目录运行以下 PowerShell 命令。需安装 Rust MSVC 工具链、Visual Studio C++ 生成工具及固定版 Codex 源码所需的依赖。脚本将 [读取器源码](cloud-reader/src/main.rs) 和锁文件复制到独立目录，下载并校验固定提交的 Codex 源码。不要指定来历不明的读取器，它可以使用本机 Codex 登录。
+
+```powershell
+$buildRoot = Join-Path $env:LOCALAPPDATA 'OrcaReaderBuild'
+node research/build.cjs node.exe scripts/prepare-cloud-reader.cjs $buildRoot
+if ($LASTEXITCODE) { throw 'Source preparation failed' }
+$manifest = Join-Path $buildRoot 'cloud-reader/Cargo.toml'
+$target = Join-Path $buildRoot 'target'
+node research/build.cjs cargo.exe build --locked --manifest-path $manifest --target-dir $target -j 2
+if ($LASTEXITCODE) { throw 'Reader build failed' }
+$env:ORCA_RESEARCH_PACKAGE_READER = Join-Path $target 'debug/orca-cloud-reader.exe'
+$env:ORCA_RESEARCH_PACKAGE_READER_SHA256 = (Get-FileHash $env:ORCA_RESEARCH_PACKAGE_READER).Hash.ToLowerInvariant()
+```
+
+在同一 PowerShell 窗口继续安装或运行更新。打包时校验读取器的 SHA-256 并复制到应用的 resources/bin 目录。未指定这两个变量时不会打包读取器。
 
 ## 安装 Windows x64 版
 

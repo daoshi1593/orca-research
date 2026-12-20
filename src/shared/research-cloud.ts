@@ -1,10 +1,44 @@
 export type CloudTarget = { id: string; name: string }
-export type CloudSend = { request: string; prompt: string; thread?: string; environment?: string }
+export type CloudMessage = { id: string; role: 'user' | 'assistant'; text: string }
+export type CloudQuery = { op: 'read'; thread: string } & {
+  account?: string
+  page?: true
+  cursor?: string
+}
+export type CloudFailure =
+  | 'auth'
+  | 'permission'
+  | 'account'
+  | 'thread'
+  | 'unsupported'
+  | 'network'
+  | 'invalid'
+  | 'size'
+  | 'timeout'
+  | 'limit'
+export type CloudHistory =
+  | { ok: false; code: CloudFailure }
+  | {
+      ok: true
+      nextCursor?: string | null
+      account: string
+      thread: string
+      messages: CloudMessage[]
+    }
+export type CloudSend = {
+  account?: string
+  provider?: 'antigravity' | 'codex'
+  request: string
+  prompt: string
+  thread?: string
+  environment?: string
+}
 export type CloudEvent = { request: string } & (
   | { type: 'thread'; id: string }
-  | { type: 'progress' | 'message'; text: string }
+  | { type: 'progress' | 'message' | 'preview'; text: string }
 )
 export type ResearchCloudApi = {
+  history: (input: CloudQuery) => Promise<CloudHistory>
   targets: () => Promise<CloudTarget[]>
   send: (input: CloudSend) => Promise<void>
   stop: (request: string) => Promise<void>

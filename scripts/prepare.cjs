@@ -64,6 +64,10 @@ function apply(dest, pin, git) {
   fs.writeFileSync(path.join(dest, file), imports + body);
   const added = [
     "src/main/codex/research-cloud.ts",
+    "src/main/codex/research-cloud-history.ts",
+    "src/main/codex/research-cloud-wire.ts",
+    "src/main/antigravity/research-remote.ts",
+    "src/main/antigravity/research-remote-input.ts",
     "src/shared/research-cloud.ts",
     "src/main/updater/research-update.ts",
     "src/renderer/src/research",
@@ -75,7 +79,7 @@ function apply(dest, pin, git) {
   for (const name of added) {
     const target = path.join(dest, name);
     if (fs.existsSync(target)) throw new Error("Upstream already owns " + name);
-    if (name.endsWith(".ps1")) {
+    if (name.endsWith(".ps1") || name.endsWith(".cjs")) {
       fs.writeFileSync(target, fs.readFileSync(path.join(repo, name), "utf8").replaceAll("\r\n", "\n"), { flag: "wx" });
     } else {
       fs.cpSync(path.join(repo, name), target, { recursive: true, errorOnExist: true, force: false });

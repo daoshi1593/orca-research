@@ -48,7 +48,7 @@ export function ResearchNavigation({ lib }: { lib: ReturnType<typeof useLibrary>
     ['waiting', Inbox, '待我处理', pending],
     ['working', Activity, '进行中', rows.filter((r) => r.state === 'working').length],
     ['all', MessagesSquare, '全部会话', rows.length],
-    ['cloud', Cloud, 'Codex Cloud', rows.filter((r) => r.meta.cloud).length]
+    ['cloud', Cloud, '云对话', rows.filter((r) => r.meta.cloud).length]
   ] as const
   const selected = visible && !project && !chatKey ? page : undefined
   const current = extra.find(([id]) => id === selected)

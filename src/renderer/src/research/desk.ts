@@ -1,6 +1,6 @@
+import { googleChats, googleConversation, type GoogleMode } from './google-chat'
 import { recentLines } from './recent-lines'
 import { createNonSecureContextUuid } from '../../../shared/identifiers/non-secure-context-uuid'
-import { create } from 'zustand'
 import { useMemo } from 'react'
 import { useAppStoreKey } from '@/store/use-app-store-keys'
 import { appStoreActions as actions } from '@/store/actions'
@@ -11,151 +11,20 @@ import type { Tab } from '../../../shared/workspace-layout/tab-groups/tab-types'
 import type { AgentStatusEntry } from '../../../shared/agent-status/contracts/agent-status-types'
 import { cloudUuid } from '../../../shared/research-cloud'
 
-export const phases = ['准备', '推进中', '等待', '已完成']
-export type Line = {
-  id: string
-  name: string
-  goal: string
-  phase: number
-  tasks: { id: string; title: string; done: boolean }[]
-  notes: string
-  workspace?: string
-  archived?: boolean
-  activeAt?: number
-}
-export function line(name: string): Line {
-  return { id: createNonSecureContextUuid(), name, goal: '', phase: 0, tasks: [], notes: '' }
-}
-export type Link = {
-  line: string
-  name?: string
-  cloud?: boolean
-  uuid?: string
-  provider?: string
-  pin?: boolean
-  cloudChat?: { treeId: string; updated: number; environment?: string }
-}
-export type CloudEntry = { id: string; title: string; updatedAt: number }
-type Library = { cloud?: CloudEntry[]; lines: Record<string, Line[]>; links: Record<string, Link> }
-type Page = 'home' | 'recent' | 'line' | 'waiting' | 'working' | 'cloud' | 'all' | 'archive'
-type Panel = 'edit' | 'launch' | 'cloud' | CloudEntry
-type State = {
-  chatKey?: string
-  cloudRuns: Record<string, string>
-  panel?: Panel
-  library: Library
-  page: Page
-  project: string
-  lineId: string
-  query: string
-  visible: boolean
-  native: boolean
-  error: string
-}
-const key = 'orca.research.desk.v1'
-const empty = (): Library => ({ lines: {}, links: {} })
-function load(): Pick<State, 'library' | 'error'> {
-  try {
-    const data = JSON.parse(localStorage.getItem(key) ?? 'null') ?? empty()
-    if (!data.lines || !data.links || !Object.values(data.lines).every(Array.isArray)) {
-      throw new Error('Invalid research library')
-    }
-    return { library: data, error: '' }
-  } catch {
-    return { library: empty(), error: '无法读取研究数据，已暂停写入。请保留资料目录。' }
-  }
-}
-const initial = load()
-export const useDesk = create<State>(() => ({
-  ...initial,
-  cloudRuns: {},
-  page: 'home',
-  project: '',
-  lineId: '',
-  visible: true,
-  native: false,
-  query: ''
-}))
-export const patch = useDesk.setState
-export function save(update: (data: Library) => Library) {
-  if (initial.error) {
-    return
-  }
-  try {
-    const previous = localStorage.getItem(key)
-    const next = update(previous ? JSON.parse(previous) : empty())
-    localStorage.setItem(key, JSON.stringify(next))
-    patch({ library: next, error: '' })
-  } catch {
-    patch({ error: '本地保存失败，请检查资料目录与可用空间。' })
-  }
-}
-window.addEventListener('storage', (e) => {
-  if (e.key === key) {
-    patch(load())
-  }
-})
-export function changeLine(repo: string, item: Line) {
-  save((d) => {
-    item = { ...item, activeAt: Date.now() }
-    const list = d.lines[repo] ?? []
-    d.lines[repo] = list.some((l) => l.id === item.id)
-      ? list.map((l) => (l.id === item.id ? item : l))
-      : [...list, item]
-    return d
-  })
-}
-function recordVisit(project: string, id: string) {
-  if (!id || id === 'new') {
-    return
-  }
-  save((data) => {
-    const item = data.lines[project]?.find((l) => l.id === id)
-    if (item && !item.archived) {
-      item.activeAt = Date.now()
-    }
-    return data
-  })
-}
-export function link(key: string, changes: Partial<Link>) {
-  save((d) => {
-    if (changes.uuid) {
-      for (const [old, ref] of Object.entries(d.links)) {
-        if (
-          !ref.cloudChat &&
-          old !== key &&
-          ref.uuid === changes.uuid &&
-          old.split('/')[0] === key.split('/')[0]
-        ) {
-          delete ref.uuid
-        }
-      }
-    }
-    d.links[key] = { ...d.links[key], ...changes, line: changes.line ?? d.links[key]?.line ?? '' }
-    const item = d.lines[key.split('/')[0]]?.find((l) => l.id === d.links[key].line)
-    if (item) {
-      item.activeAt = Date.now()
-    }
-    return d
-  })
-}
-export function go(page: Page, project = '', lineId = '', panel?: Panel) {
-  if (page === 'line') {
-    recordVisit(project, lineId)
-  }
-  actions.setActiveView('terminal')
-  actions.setSidebarOpen(true)
-  patch({
-    page,
-    project,
-    lineId,
-    panel,
-    visible: true,
-    native: false,
-    query: '',
-    chatKey: undefined
-  })
-}
+import { go, useDesk, link, patch, recordVisit, type Link } from './desk-state'
+export {
+  go,
+  useDesk,
+  link,
+  patch,
+  changeLine,
+  save,
+  phases,
+  line,
+  type Link,
+  type Line,
+  type CloudEntry
+} from './desk-state'
 export type Row = {
   project: Repo
   tree: Worktree
@@ -189,6 +58,32 @@ export function useLibrary() {
     for (const project of projects) {
       const trees = worktrees[project.id] ?? []
       for (const [key, meta] of Object.entries(data.links)) {
+        const chat = meta.googleChat
+        if (chat && key.startsWith(`${project.id}/google/`)) {
+          const tree = trees.find((t) => t.id === chat.treeId)
+          if (!tree || !Object.hasOwn(googleChats, chat.mode)) {
+            continue
+          }
+          const tab = groups[tree.id]?.find(
+            (t) => t.contentType === 'browser' && t.entityId === chat.workspace
+          )
+          if (tab || chat.url) {
+            const provider = googleChats[chat.mode].title
+            rows.push({
+              project,
+              tree,
+              tab,
+              key,
+              meta,
+              title: meta.name || tab?.label || chat.url?.split('/').pop() || provider,
+              provider,
+              state: 'idle',
+              prompt: '',
+              timestamp: tab?.lastFocusedAt ?? chat.updated
+            })
+          }
+          continue
+        }
         if (!key.startsWith(`${project.id}/cloud/`) || !meta.cloudChat) {
           continue
         }
@@ -203,7 +98,10 @@ export function useLibrary() {
           key,
           meta,
           title: meta.name || '新云对话',
-          provider: 'Codex Cloud · Chat',
+          provider:
+            meta.cloudChat.provider === 'antigravity'
+              ? 'Antigravity · 云对话'
+              : 'Codex Cloud · Chat',
           state: cloudRuns[key] ?? 'idle',
           prompt: '',
           timestamp: meta.cloudChat.updated
@@ -263,7 +161,56 @@ export function activate(tree: Worktree) {
     chatKey: undefined
   })
 }
+export function openGoogle(
+  tree: Worktree,
+  lane: string,
+  mode: GoogleMode,
+  name: string,
+  ref = '',
+  existingKey?: string
+) {
+  const parsed = googleConversation(ref)
+  if (
+    (ref && parsed?.mode !== mode) ||
+    tree.runtimeOwnerEnvironmentId ||
+    (tree.hostId && tree.hostId !== 'local')
+  ) {
+    patch({ error: '请从本机仓库打开有效的 Google 对话链接。' })
+    return
+  }
+  const provider = googleChats[mode]
+  try {
+    activate(tree)
+    const browser = actions.createBrowserTab(tree.id, parsed?.url ?? provider.home, {
+      activate: true,
+      browserRuntimeEnvironmentId: null,
+      focusAddressBar: false,
+      title: provider.title
+    })
+    const key = existingKey ?? `${tree.repoId}/google/${createNonSecureContextUuid()}`
+    link(key, {
+      line: lane,
+      cloud: true,
+      name: name.trim() || undefined,
+      googleChat: {
+        mode,
+        treeId: tree.id,
+        workspace: browser.id,
+        updated: Date.now(),
+        url: parsed?.url
+      }
+    })
+    patch({ lineId: lane })
+  } catch {
+    patch({ visible: true, error: '无法打开 Google 对话，请检查 Orca 浏览器设置。' })
+  }
+}
 export function openRow(r: Row) {
+  if (!r.tab && r.meta.googleChat) {
+    const { mode, url } = r.meta.googleChat
+    openGoogle(r.tree, r.meta.line, mode, r.meta.name ?? '', url, r.key)
+    return
+  }
   if (!r.tab) {
     showCloud(r.key, r.project.id, r.meta.line)
     return

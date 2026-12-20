@@ -16,6 +16,13 @@
 !/research/shortcuts.ps1
 !/research/UPDATE_PROMPT.md
 !/src/main/codex/research-cloud.ts
+!/src/main/codex/research-cloud-history.ts
+!/src/main/codex/research-cloud-wire.ts
+!/src/main/antigravity/research-remote.ts
+!/src/main/antigravity/research-remote-input.ts
+!/cloud-reader/Cargo.toml
+!/cloud-reader/Cargo.lock
+!/cloud-reader/src/main.rs
 !/src/shared/research-cloud.ts
 !/src/main/updater/research-update.ts
 !/src/renderer/src/research/*.tsx

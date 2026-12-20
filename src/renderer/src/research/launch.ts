@@ -2,33 +2,44 @@ import { createNonSecureContextUuid } from '../../../shared/identifiers/non-secu
 import { appStoreActions as actions } from '@/store/actions'
 import { launchAgentInNewTabWithOutcome } from '@/lib/agent-session/launch/new-tab/launch-agent-in-new-tab'
 import type { Worktree } from '../../../shared/worktree/types'
-import { activate, link, patch, useDesk, uuid, showCloud } from './desk'
+import { activate, openGoogle, link, patch, useDesk, uuid, showCloud } from './desk'
 export type Mode =
   | 'codex'
   | 'antigravity'
   | 'claude'
   | 'gemini'
   | 'chat'
+  | 'geminiWeb'
+  | 'geminiRemote'
+  | 'agyCloud'
   | 'cloud'
   | 'cloudTerminal'
   | 'resume'
   | 'terminal'
   | 'localResume'
 export function launch(tree: Worktree, lane: string, mode: Mode, id = '', name = '') {
-  const cloud = mode === 'resume' || mode === 'cloud' || mode === 'cloudTerminal'
-  if (id && (!uuid.test(id) || mode !== 'resume')) {
+  if (mode === 'geminiWeb' || mode === 'geminiRemote') {
+    openGoogle(tree, lane, mode, name, id)
+    return
+  }
+  const agy = mode === 'agyCloud'
+  const cloud = agy || mode === 'resume' || mode === 'cloud' || mode === 'cloudTerminal'
+  if (id && (!uuid.test(id) || (mode !== 'resume' && !agy))) {
     return
   }
   const remote = tree.runtimeOwnerEnvironmentId || (tree.hostId && tree.hostId !== 'local')
   if (cloud && remote) {
-    patch({ error: '请从本机仓库连接 Codex Cloud。' })
+    patch({ error: '请从本机仓库连接云对话。' })
     return
   }
-  if (mode === 'cloud' || (mode === 'resume' && id)) {
+  if (agy || mode === 'cloud' || (mode === 'resume' && id)) {
     const prior =
       id &&
       Object.entries(useDesk.getState().library.links).find(
-        ([k, v]) => k.startsWith(`${tree.repoId}/cloud/`) && v.uuid === id
+        ([k, v]) =>
+          k.startsWith(`${tree.repoId}/cloud/`) &&
+          v.uuid === id &&
+          (v.cloudChat?.provider === 'antigravity') === agy
       )
     const key = prior ? prior[0] : `${tree.repoId}/cloud/${createNonSecureContextUuid()}`
     if (!prior) {
@@ -37,7 +48,11 @@ export function launch(tree: Worktree, lane: string, mode: Mode, id = '', name =
         cloud: true,
         name: name || undefined,
         uuid: id || undefined,
-        cloudChat: { treeId: tree.id, updated: Date.now() }
+        cloudChat: {
+          treeId: tree.id,
+          updated: Date.now(),
+          ...(agy ? { provider: 'antigravity' as const } : {})
+        }
       })
     }
     if (useDesk.getState().library.links[key]) {
@@ -79,15 +94,29 @@ export function launch(tree: Worktree, lane: string, mode: Mode, id = '', name =
       return
     }
     const agent = mode === 'chat' ? 'codex' : mode
+    const google = agent === 'gemini' || agent === 'antigravity'
+    const refusal =
+      agent === 'gemini'
+        ? '此工作目录无法启动 Gemini CLI 聊天。请检查安装与登录，或选择「Gemini 对话」使用 Antigravity。'
+        : '无法启动 Gemini 对话，请检查此工作目录的 Antigravity 安装和登录。'
     const result = launchAgentInNewTabWithOutcome({
       agent,
       worktreeId: tree.id,
       workspaceExecutionHostId: tree.hostId,
       requestId: createNonSecureContextUuid(),
-      requestedSurface: mode === 'chat' ? 'chat' : 'terminal'
+      requestedSurface: mode === 'chat' || google ? 'chat' : 'terminal',
+      ...(google
+        ? {
+            beforeSurfaceOpen: (surface) => surface.kind !== 'local-terminal',
+            onStructuredHostDeclined: () => {
+              patch({ visible: true, error: refusal })
+              return { opened: false, refusal }
+            }
+          }
+        : {})
     })
     if (!result || 'refused' in result) {
-      throw new Error('启动未完成，请检查 Orca 的 Agent 与账号设置。')
+      throw new Error(google ? refusal : '启动未完成，请检查 Orca 的 Agent 与账号设置。')
     }
     if (result.surface.kind !== 'host-published') {
       remember(result.surface.tabId, agent)

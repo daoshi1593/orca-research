@@ -104,7 +104,7 @@ export function LineMenu({ project, line, siblings, children, recent }: Props) {
             </ContextMenuItem>
             <ContextMenuItem onSelect={() => go('line', project, id, 'cloud')}>
               <Cloud />
-              连接 Codex Cloud
+              连接云端
             </ContextMenuItem>
           </>
         )}

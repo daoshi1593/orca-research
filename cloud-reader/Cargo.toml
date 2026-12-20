@@ -1,0 +1,26 @@
+[package]
+name = "orca-cloud-reader"
+version = "0.1.0"
+edition = "2024"
+license = "MIT"
+publish = false
+
+# Checked-out, pinned source tree. See ../scripts/prepare-cloud-reader.cjs.
+[dependencies]
+codex-cloud-client = { path = "../CodexReaderUpstream/codex-rs/cloud-client" }
+codex-http-client = { path = "../CodexReaderUpstream/codex-rs/http-client" }
+codex-login = { path = "../CodexReaderUpstream/codex-rs/login" }
+codex-config = { path = "../CodexReaderUpstream/codex-rs/config" }
+serde_json = "1"
+sha2 = "0.10"
+uuid = "1"
+toml = "0.9"
+tokio = { version = "1", features = ["rt","macros","time"] }
+
+[profile.dev]
+debug = 0
+incremental = false
+
+[patch.crates-io]
+tokio-tungstenite = { git = "https://github.com/openai-oss-forks/tokio-tungstenite", rev = "7a920470d62138955446b64220c7609e46ad770e" }
+tungstenite = { git = "https://github.com/openai-oss-forks/tungstenite-rs", rev = "e19950ef7828cb311e6d51a6bedcebf0192e055c" }

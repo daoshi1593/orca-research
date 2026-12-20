@@ -1,3 +1,5 @@
+import { googleConversation } from './google-chat'
+import { launch, type Mode } from './launch'
 import { useState } from 'react'
 import {
   MessageSquare,
@@ -17,21 +19,33 @@ import {
   DialogHeader,
   DialogTitle
 } from '@/components/ui/dialog'
-import { launch, link, openRow, useDesk, uuid } from './desk'
-import type { useLibrary, Line, Mode, CloudEntry } from './desk'
+import { link, openRow, useDesk, uuid } from './desk'
+import type { useLibrary, Line, CloudEntry } from './desk'
 type Library = ReturnType<typeof useLibrary>
 type Project = Library['projects'][number]
 const modes = [
   ['chat', MessageSquare, 'Codex 对话', 'Orca 原生聊天'],
   ['codex', Terminal, 'Codex CLI', '在终端中工作'],
-  ['antigravity', Orbit, 'Antigravity', '使用已配置的 Gemini'],
+  ['antigravity', Orbit, 'Gemini 对话', '原生 Chat · Antigravity'],
   ['claude', MessagesSquare, 'Claude Code', '本机或远程 CLI'],
-  ['gemini', Terminal, 'Gemini CLI', '命令行会话'],
+  ['gemini', MessageSquare, 'Gemini CLI 对话', '原生 Chat · 需安装 gemini'],
   ['terminal', Terminal, '终端', '打开当前工作目录'],
   ['localResume', History, '本地历史', '恢复 Codex 会话'],
-  ['cloud', CloudUpload, '新建云会话', '选择 OpenAI 云环境'],
-  ['resume', Cloud, '云端历史', '搜索、预览、恢复云会话']
+  ['geminiWeb', MessagesSquare, 'Gemini 云对话', '网页版 · 新建与历史'],
+  ['agyCloud', Orbit, 'Antigravity 云对话', 'Chat · 复用 agy 登录'],
+  ['geminiRemote', Orbit, 'Antigravity 网页', '管理云项目与资源'],
+  ['cloud', CloudUpload, 'Codex 云对话', 'Chat · 选择云环境后发送'],
+  ['resume', Cloud, 'Codex 历史', '终端 · 搜索和查看完整历史'],
+  ['cloudTerminal', Terminal, 'Codex 云终端', 'CLI · 交互式选择环境']
 ] as const
+const cloudModes = new Set<Mode>([
+  'cloud',
+  'cloudTerminal',
+  'resume',
+  'geminiWeb',
+  'geminiRemote',
+  'agyCloud'
+])
 export function Launcher({
   repo,
   lane,
@@ -60,6 +74,9 @@ export function Launcher({
     trees[0]
   const [name, setName] = useState(preset?.title ?? '')
   const [id, setId] = useState(preset?.id ?? '')
+  const [agyId, setAgyId] = useState('')
+  const [googleUrl, setGoogleUrl] = useState('')
+  const google = googleConversation(googleUrl)
   const cloudList = useDesk((s) => s.library.cloud)
   const remote = !!(
     tree?.runtimeOwnerEnvironmentId ||
@@ -71,11 +88,21 @@ export function Launcher({
     if (!tree) {
       return
     }
-    const existing = ref && lib.rows.find((r) => r.meta.uuid === ref && r.project.id === project.id)
+    const existing =
+      ref &&
+      lib.rows.find(
+        (r) =>
+          r.project.id === project.id &&
+          (r.meta.googleChat?.url === ref ||
+            (r.meta.cloudChat &&
+              r.meta.uuid === ref &&
+              (r.meta.cloudChat.provider === 'antigravity') === (mode === 'agyCloud')))
+      )
     if (existing) {
       close()
-      link(existing.key, { ...existing.meta, line: lineId, name: name || existing.meta.name })
-      openRow({ ...existing, meta: { ...existing.meta, line: lineId } })
+      const meta = { ...existing.meta, line: lineId, name: name || existing.meta.name }
+      link(existing.key, meta)
+      openRow({ ...existing, meta })
       return
     }
     close()
@@ -92,9 +119,9 @@ export function Launcher({
     >
       <DialogContent className="rd max-h-[88vh] overflow-auto sm:max-w-2xl">
         <DialogHeader>
-          <DialogTitle>{cloud ? 'Codex Cloud' : '新建会话'}</DialogTitle>
+          <DialogTitle>{preset ? 'Codex Cloud' : cloud ? '连接云端' : '新建会话'}</DialogTitle>
           <DialogDescription>
-            会话归入所选主线。工作目录决定本地执行位置，云环境由 Codex 单独选择。
+            会话归入所选主线。Antigravity 和 Codex 云对话使用本机 CLI 登录。
           </DialogDescription>
         </DialogHeader>
         <div className="grid grid-cols-2 gap-2">
@@ -151,12 +178,12 @@ export function Launcher({
         {!preset && (
           <div className="grid grid-cols-2 gap-2 sm:grid-cols-3">
             {modes
-              .filter(([m]) => !cloud || m === 'cloud' || m === 'resume')
+              .filter(([m]) => !cloud || cloudModes.has(m))
               .map(([m, Icon, label, hint]) => (
                 <button
                   key={m}
                   className="rd-action disabled:opacity-40"
-                  disabled={!tree || (remote && (m === 'cloud' || m === 'resume'))}
+                  disabled={!tree || (remote && cloudModes.has(m))}
                   onClick={() => start(m)}
                 >
                   <Icon />
@@ -167,10 +194,53 @@ export function Launcher({
           </div>
         )}
         {remote ? (
-          <small>云端入口需要本机仓库和已登录的 Codex CLI。</small>
+          <small>请从本机仓库打开云对话。</small>
         ) : (
           <div className="space-y-2 border-t pt-3">
-            <div className="rd-caption">绑定云会话后，关闭标签也能从主线重新打开。</div>
+            {!preset && (
+              <>
+                <div className="rd-caption">Antigravity · 使用远程会话 ID 在 Chat 中续聊。</div>
+                <div className="flex gap-2">
+                  <Input
+                    aria-label="Antigravity 远程会话 ID"
+                    placeholder="远程会话 UUID"
+                    value={agyId}
+                    onChange={(e) => setAgyId(e.target.value.trim())}
+                  />
+                  <Button
+                    variant="outline"
+                    size="sm"
+                    disabled={!tree || !uuid.test(agyId)}
+                    onClick={() => start('agyCloud', agyId)}
+                  >
+                    接续云对话
+                  </Button>
+                </div>
+                <div className="rd-caption">Google 网页 · 打开 Gemini 或 Antigravity 链接。</div>
+                <div className="flex gap-2">
+                  <Input
+                    aria-label="Google 对话链接"
+                    placeholder="粘贴 Gemini 或 Antigravity 远程对话链接"
+                    value={googleUrl}
+                    onChange={(e) => setGoogleUrl(e.target.value)}
+                  />
+                  <Button
+                    variant="outline"
+                    size="sm"
+                    disabled={!tree || !google}
+                    onClick={() => google && start(google.mode, google.url)}
+                  >
+                    接续对话
+                  </Button>
+                </div>
+                {googleUrl && !google && (
+                  <small>
+                    请使用 gemini.google.com 的对话地址或 antigravity.google.com 的远程对话地址。
+                  </small>
+                )}
+              </>
+            )}
+            <div className="rd-caption">Codex Cloud · 绑定云会话后可从主线续聊。</div>
             {!!cloudList?.length && (
               <select
                 className="w-full"
@@ -206,7 +276,7 @@ export function Launcher({
                 disabled={!tree || !uuid.test(id)}
                 onClick={() => start('resume', id)}
               >
-                绑定并打开
+                用 Chat 续聊
               </Button>
             </div>
             {id && !uuid.test(id) && <small>需要完整的会话 UUID。</small>}

@@ -17,6 +17,9 @@ function install() {
   fs.mkdirSync(root, { recursive: true });
   fs.mkdirSync(tools);
   for (const file of [
+    "check-types.cjs",
+    "build.cjs",
+    "build-job.ps1",
     "update.cjs",
     "smoke.cjs",
     "Launch.ps1",

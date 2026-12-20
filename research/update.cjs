@@ -104,7 +104,8 @@ function run(command, args, cwd = dir, options = {}) {
         if (/TOKEN|PASSWORD|SECRET|API_KEY|SSH_AUTH_SOCK/i.test(name)) delete env[name];
       }
     }
-    const result = spawnSync(command, args, {
+    const execute = options.build ? require("./build.cjs").bounded : spawnSync;
+    const result = execute(command, args, {
       cwd,
       encoding: "utf8",
       windowsHide: true,
@@ -112,15 +113,13 @@ function run(command, args, cwd = dir, options = {}) {
       input,
       env: {
         ...env,
-        GOMEMLIMIT: "14GiB",
-        GOMAXPROCS: "4",
-        GIT_TERMINAL_PROMPT: "0",
-        NODE_OPTIONS: "--max-old-space-size=8192",
+        GIT_TERMINAL_PROMPT: "0"
       },
       maxBuffer: 16 * 1024 * 1024,
       stdio: ["pipe", stream ? log : "pipe", log],
     });
     if (result.error) throw result.error;
+    if (options.build && result.status === 75) throw new Error("另一个构建正在运行或可用内存不足，已停止本次构建");
     if (!allowed.includes(result.status)) {
       if (result.stdout) fs.writeSync(log, result.stdout);
       throw new Error(path.basename(command) + " 退出码 " + result.status);
@@ -306,12 +305,12 @@ function runtime(asset, to) {
   run(ps, ["-NoProfile", "-NonInteractive", "-Command", verify]);
   if (file === download) fs.renameSync(file, installer);
   const zip = binary("7z.exe", [join(process.env.ProgramFiles, "7-Zip", "7z.exe")]);
-  run(zip, ["e", "-y", "-o" + dir, installer, "$PLUGINSDIR\\app-64.7z"]);
-  run(zip, ["x", "-y", "-o" + join(dir, "App"), join(dir, "app-64.7z")], dir, { stream: true });
+  run(zip, ["e", "-mmt=2", "-y", "-o" + dir, installer, "$PLUGINSDIR\\app-64.7z"], dir, { build: true });
+  run(zip, ["x", "-mmt=2", "-y", "-o" + join(dir, "App"), join(dir, "app-64.7z")], dir, { build: true, stream: true });
   check(fs.existsSync(join(dir, "App/resources/app.asar")), "运行时提取失败");
 }
 function build(conflicts) {
-  const options = { stream: true, timeout: 1800000 };
+  const options = { build: true, stream: true, timeout: 1800000 };
   progress("安装锁定依赖并构建");
   run(pnpm, ["install", "--ignore-scripts", "--frozen-lockfile"], src, options);
   run(pnpm, ["run", "build:electron-vite"], src, options);
@@ -335,22 +334,14 @@ function build(conflicts) {
     src,
     options,
   );
-  progress("检查界面类型");
-  run(
-    process.execPath,
-    [
-      "config/scripts/typecheck/project-execution/run-typecheck-projects-in-parallel.mjs",
-      "--project=config/tsconfig.tc.web.json",
-      "--compiler=native",
-    ],
-    src,
-    options,
-  );
+  progress("检查研究版变更文件的类型");
+  run(process.execPath, [join(__dirname, "check-types.cjs")], src, options);
   progress("打包并在独立资料目录验证启动");
   fs.writeFileSync(join(dir, ".research-stage"), "1", { flag: "wx" });
   run(process.execPath, ["research/pack.cjs", dir], src, options);
   run(process.execPath, [join(__dirname, "smoke.cjs"), dir, src], src, {
     stream: true,
+    build: true,
     timeout: 240000,
   });
 }

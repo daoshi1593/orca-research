@@ -2,7 +2,7 @@ import { useState } from 'react'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { Check, X, ArrowUpRight, Pencil, Pin } from 'lucide-react'
-import { link, openRow, waiting, type Row, type useLibrary } from './desk'
+import { save, link, openRow, waiting, type Row, type useLibrary } from './desk'
 import { Status } from './ResearchSidebar'
 type Library = ReturnType<typeof useLibrary>
 export function Session({ row: r, lib }: { row: Row; lib: Library }) {
@@ -78,6 +78,21 @@ export function Session({ row: r, lib }: { row: Row; lib: Library }) {
             </option>
           ))}
       </select>
+      {r.meta.googleChat && (
+        <button
+          className="rd-icon"
+          title="仅移除本地绑定"
+          aria-label="仅移除本地绑定"
+          onClick={() =>
+            save((data) => {
+              delete data.links[r.key]
+              return data
+            })
+          }
+        >
+          <X />
+        </button>
+      )}
       <button
         className="rd-icon"
         title="重命名会话"

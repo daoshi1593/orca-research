@@ -21,11 +21,25 @@ export type CloudHistory =
   | {
       ok: true
       nextCursor?: string | null
+      running?: boolean
       account: string
       thread: string
       messages: CloudMessage[]
     }
+export type CloudSpeed = 'standard' | 'fast'
+export type CloudModel = {
+  id: string
+  label: string
+  efforts: string[]
+  defaultEffort?: string
+  fast?: boolean
+  isDefault?: boolean
+}
+export type CloudVideo = { thread: string; account: string; href: string }
 export type CloudSend = {
+  model?: string
+  effort?: string
+  speed?: CloudSpeed
   account?: string
   provider?: 'antigravity' | 'codex'
   request: string
@@ -34,10 +48,13 @@ export type CloudSend = {
   environment?: string
 }
 export type CloudEvent = { request: string } & (
-  | { type: 'thread'; id: string }
-  | { type: 'progress' | 'message' | 'preview'; text: string }
+  | { type: 'thread'; id: string; account?: string }
+  | { type: 'progress'; text: string; accepted?: boolean }
+  | { type: 'message' | 'preview'; text: string }
 )
 export type ResearchCloudApi = {
+  models: (provider: 'codex' | 'antigravity') => Promise<CloudModel[]>
+  video: (input: CloudVideo) => Promise<Uint8Array>
   history: (input: CloudQuery) => Promise<CloudHistory>
   targets: () => Promise<CloudTarget[]>
   send: (input: CloudSend) => Promise<void>
@@ -46,3 +63,26 @@ export type ResearchCloudApi = {
 }
 export const validEnvironment = /^(?:[a-f0-9-]{36}~)?asenvcfg_[a-zA-Z0-9_-]{1,120}$/
 export const cloudUuid = /^[a-f0-9]{8}-(?:[a-f0-9]{4}-){3}[a-f0-9]{12}$/i
+
+export function cloudVideoPath(href: string) {
+  if (typeof href !== 'string' || href.length > 2048 || !href.startsWith('sandbox:/workspace/')) {
+    return
+  }
+  try {
+    const path = decodeURIComponent(href.slice(8))
+    if (!/\.(mp4|webm|mov|m4v)$/i.test(path) || /[\\%?#:\p{Cc}]/u.test(path)) {
+      return
+    }
+    if (
+      path
+        .slice(1)
+        .split('/')
+        .some((part) => !part || part === '.' || part === '..')
+    ) {
+      return
+    }
+    return path
+  } catch {
+    return undefined
+  }
+}

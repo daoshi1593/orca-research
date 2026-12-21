@@ -8,7 +8,8 @@ import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { Textarea } from '@/components/ui/textarea'
 import { validEnvironment, type CloudTarget } from '../../../shared/research-cloud'
-import { go, save, useDesk, useLibrary } from './desk'
+import { go, link, save, useDesk, useLibrary } from './desk'
+import { CloudModelPicker, VideoPreview, videoHref } from './CloudControls'
 export function CloudChat({ chatKey }: { chatKey: string }) {
   const { rows } = useLibrary()
   const row = rows.find((r) => r.key === chatKey)
@@ -24,7 +25,7 @@ export function CloudChat({ chatKey }: { chatKey: string }) {
     preview
   } = transcripts((s) => s[chatKey] ?? empty)
   const thread = agy ? undefined : meta.uuid?.toLowerCase()
-  const { loading, failure, visible, refresh } = useCloudHistory(chatKey, thread, request)
+  const { loading, failure, visible, running, refresh } = useCloudHistory(chatKey, thread, request)
   const messages = visible ? stored : empty.messages
   const follow = useRef(true)
   const [targets, setTargets] = useState<CloudTarget[]>([])
@@ -32,6 +33,7 @@ export function CloudChat({ chatKey }: { chatKey: string }) {
   const [custom, setCustom] = useState('')
   const [copied, setCopied] = useState('')
   const [forget, setForget] = useState(false)
+  const [video, setVideo] = useState<string>()
   const end = useRef<HTMLDivElement>(null)
   const api = window.api.updater.researchCloud
   useEffect(() => {
@@ -194,9 +196,33 @@ export function CloudChat({ chatKey }: { chatKey: string }) {
                   <Markdown
                     remarkPlugins={[remarkGfm]}
                     skipHtml
+                    urlTransform={(url) => (videoHref(url, !!thread) ? url : '')}
                     components={{
-                      img: ({ alt }) => <span>{alt}</span>,
-                      a: ({ children }) => <span>{children}</span>
+                      img: ({ alt, src }) =>
+                        typeof src === 'string' && videoHref(src, !!thread) ? (
+                          <button
+                            type="button"
+                            className="font-medium underline"
+                            onClick={() => setVideo(src)}
+                          >
+                            {alt || '预览视频'}
+                          </button>
+                        ) : (
+                          <span>{alt}</span>
+                        ),
+                      a: ({ children, href }) =>
+                        href && videoHref(href, !!thread) ? (
+                          <button
+                            type="button"
+                            className="text-left font-medium underline"
+                            title="预览视频"
+                            onClick={() => setVideo(href)}
+                          >
+                            {children}
+                          </button>
+                        ) : (
+                          <span>{children}</span>
+                        )
                     }}
                   >
                     {m.text}
@@ -215,6 +241,11 @@ export function CloudChat({ chatKey }: { chatKey: string }) {
             )
           )}
           {preview && <div className="whitespace-pre-wrap wrap-anywhere">{preview}</div>}
+          {running && !request && !failure && (
+            <div role="status" className="text-muted-foreground">
+              云任务仍在运行，正在自动同步进度…
+            </div>
+          )}
           {progress && (
             <div role="status" className="flex items-center gap-2 text-muted-foreground">
               <LoaderCircle className="size-4 animate-spin" />
@@ -311,6 +342,19 @@ export function CloudChat({ chatKey }: { chatKey: string }) {
                 )}
               </>
             )}
+            <CloudModelPicker
+              agy={agy}
+              model={meta.cloudChat?.model}
+              effort={meta.cloudChat?.effort}
+              speed={meta.cloudChat?.speed}
+              disabled={!!request}
+              change={(model, effort, speed) => {
+                const chat = useDesk.getState().library.links[chatKey]?.cloudChat
+                if (chat) {
+                  link(chatKey, { cloudChat: { ...chat, model, effort, speed } })
+                }
+              }}
+            />
             {request ? (
               <Button
                 size="sm"
@@ -335,6 +379,15 @@ export function CloudChat({ chatKey }: { chatKey: string }) {
           </div>
         </div>
       </div>
+      {video && visible && (
+        <VideoPreview
+          key={video}
+          href={video}
+          thread={thread}
+          account={meta.cloudChat?.account}
+          close={() => setVideo(undefined)}
+        />
+      )}
     </section>
   )
 }

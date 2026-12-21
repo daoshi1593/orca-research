@@ -51,7 +51,8 @@ function reply(lines: string[]) {
 export async function runAntigravity(
   input: CloudSend,
   signal: AbortSignal,
-  emit: (event: CloudEvent) => void
+  emit: (event: CloudEvent) => void,
+  options: string[] = []
 ) {
   const { request, thread, environment } = input
   const message = validateRemoteInput(input)
@@ -67,7 +68,7 @@ export async function runAntigravity(
   if (lstatSync(cwd).isSymbolicLink() || readdirSync(cwd).length) {
     throw new Error('Antigravity 隔离目录必须为空。')
   }
-  const args = ['--remote-agent']
+  const args = ['--remote-agent', ...options]
   if (thread) {
     args.push(`--conversation=${thread}`)
   } else if (environment) {

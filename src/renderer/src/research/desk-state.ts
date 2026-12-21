@@ -30,6 +30,9 @@ export type Link = {
     updated: number
     environment?: string
     provider?: 'antigravity'
+    model?: string
+    effort?: string
+    speed?: 'fast' | 'standard'
     account?: string
   }
 }

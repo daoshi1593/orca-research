@@ -1,3 +1,86 @@
+diff --git a/package.json b/package.json
+index 0506e428..d7be3256 100644
+--- a/package.json
++++ b/package.json
+@@ -333,6 +333,7 @@
+     "hast-util-to-text": "4.0.5",
+     "heic-to": "1.6.7",
+     "html-to-image": "1.11.13",
++    "https-proxy-agent": "7.0.6",
+     "husky": "^9.1.7",
+     "i18next-cli": "1.74.2",
+     "katex": "0.18.10",
+diff --git a/pnpm-lock.yaml b/pnpm-lock.yaml
+index b52c5968..a36fa804 100644
+--- a/pnpm-lock.yaml
++++ b/pnpm-lock.yaml
+@@ -518,6 +518,9 @@ importers:
+       html-to-image:
+         specifier: 1.11.13
+         version: 1.11.13
++      https-proxy-agent:
++        specifier: 7.0.6
++        version: 7.0.6(supports-color@7.2.0)
+       husky:
+         specifier: ^9.1.7
+         version: 9.1.7
+diff --git a/src/main/ipc/filesystem/source-control/filesystem-git-status-handlers.ts b/src/main/ipc/filesystem/source-control/filesystem-git-status-handlers.ts
+index bcab9c6f..f74d6e02 100644
+--- a/src/main/ipc/filesystem/source-control/filesystem-git-status-handlers.ts
++++ b/src/main/ipc/filesystem/source-control/filesystem-git-status-handlers.ts
+@@ -69,7 +69,7 @@ export function registerFilesystemGitStatusHandlers(
+         /** The active workspace's first status: a user act that may start its WSL distro. */
+         wakeWslDistro?: boolean
+       }
+-    ): Promise<GitStatusResult> => {
++    ): Promise<GitStatusResult | null> => {
+       const controller = gitStatusCancellations.begin(event, args.requestToken)
+       const options = {
+         includeIgnored: args.includeIgnored ?? false,
+@@ -111,6 +111,14 @@ export function registerFilesystemGitStatusHandlers(
+         }
+         return status
+       } catch (error) {
++        // A rejected IPC handler logs a stack even when the renderer cancelled the poll.
++        if (
++          controller?.signal.aborted &&
++          (error === controller.signal.reason ||
++            (error instanceof Error && error.name === 'AbortError'))
++        ) {
++          return null
++        }
+         // Polls may be paused (hidden window); the running signal re-asks once the distro runs.
+         void broadcastWhenRefusedWslDistroRuns(error, {
+           key: 'git-status',
+diff --git a/src/main/skills/discovery/skill-native-discovery.ts b/src/main/skills/discovery/skill-native-discovery.ts
+index 826651e4..6b0f6bb9 100644
+--- a/src/main/skills/discovery/skill-native-discovery.ts
++++ b/src/main/skills/discovery/skill-native-discovery.ts
+@@ -161,7 +161,11 @@ async function scanRootShared(
+   try {
+     const outcome = await rootScans.run(
+       key,
+-      { ttlMs: SKILL_ROOT_SCAN_TTL_MS, refresh },
++      {
++        // Share home inventory across focus checks. Explicit refresh and mutations bypass it.
++        ttlMs: root.id.startsWith('home-') ? 60_000 : SKILL_ROOT_SCAN_TTL_MS,
++        refresh
++      },
+       async (signal) => {
+         // Why: only a root still serving retained skills reads strictly, so a permanently unreadable root cannot leave install checks unverifiable.
+         const strict = readLastKnownRootScan(key).length > 0
+@@ -325,8 +329,10 @@ export async function discoverSkills(args: {
+   if (walked.length > 0) {
+     // Present-root count distinguishes large root sets from large trees; cap ids as repo count grows.
+     const present = sources.filter((source) => source.exists).length
++    const candidates = scans.reduce((sum, scan) => sum + scan.value.skills.length, 0)
++    const filtered = Boolean(expectedNames || args.sourceKinds?.length)
+     console.info(
+-      `[skills] scan roots=${roots.length} present=${present} walked=${walked.length} skills=${skills.length} ms=${Date.now() - startedAt} ids=${walked.slice(0, MAX_LOGGED_ROOT_IDS).join(',')}`
++      `[skills] scan roots=${roots.length} present=${present} walked=${walked.length} candidates=${candidates} filtered=${filtered} matched=${skills.length} ms=${Date.now() - startedAt} ids=${walked.slice(0, MAX_LOGGED_ROOT_IDS).join(',')}`
+     )
+   }
+   return {
 diff --git a/src/main/startup/profile-startup/dev-education-suppression.ts b/src/main/startup/profile-startup/dev-education-suppression.ts
 index 72493749..043a20e2 100644
 --- a/src/main/startup/profile-startup/dev-education-suppression.ts
@@ -44,19 +127,23 @@ index c39e1f8d..76785e3b 100644
    let updaterSetupFallback: ReturnType<typeof setTimeout> | null = null
    let updaterSetupAfterPaint: ReturnType<typeof setTimeout> | null = null
 diff --git a/src/main/updater/lifecycle/updater-ipc-handlers.ts b/src/main/updater/lifecycle/updater-ipc-handlers.ts
-index 0fda43d6..07f3fa8a 100644
+index 0fda43d6..497d5174 100644
 --- a/src/main/updater/lifecycle/updater-ipc-handlers.ts
 +++ b/src/main/updater/lifecycle/updater-ipc-handlers.ts
-@@ -11,7 +11,17 @@ import { updaterCodedMessage } from '../../../shared/updater/updater-failure-cop
+@@ -11,7 +11,21 @@ import { updaterCodedMessage } from '../../../shared/updater/updater-failure-cop
  import { getLoadedUpdateStatus, loadUpdaterService } from '../updater-service-slot'
  import { ensureAutoUpdaterConfigured } from './main-window-updater'
 
 +import { isResearchBuild, researchUpdate } from '../research-update'
 +import { cloudTargets, sendCloud, stopCloud } from '../../codex/research-cloud'
++import { cloudModels } from '../../codex/research-models'
++import { cloudVideo } from '../../codex/research-video'
 +import { cloudHistory } from '../../codex/research-cloud-history'
 +
  const UPDATER_IPC_CHANNELS = [
 +  'research:cloudTargets',
++  'research:cloudModels',
++  'research:cloudVideo',
 +  'research:cloudHistory',
 +  'research:cloudSend',
 +  'research:cloudStop',
@@ -65,13 +152,15 @@ index 0fda43d6..07f3fa8a 100644
    'updater:getStatus',
    'updater:getVersion',
    'updater:check',
-@@ -31,6 +41,40 @@ export function registerUpdaterHandlers(): void {
+@@ -31,6 +45,44 @@ export function registerUpdaterHandlers(): void {
      ipcMain.removeHandler(channel)
    }
 
 +  if (isResearchBuild() && process.platform === 'win32') {
 +    for (const channel of [
 +      'research:cloudTargets',
++      'research:cloudModels',
++      'research:cloudVideo',
 +      'research:cloudHistory',
 +      'research:cloudSend',
 +      'research:cloudStop'
@@ -84,6 +173,8 @@ index 0fda43d6..07f3fa8a 100644
 +        if (channel === 'research:cloudTargets') {
 +          return cloudTargets()
 +        }
++        if (channel === 'research:cloudModels') return cloudModels(input)
++        if (channel === 'research:cloudVideo') return cloudVideo(event.sender, input)
 +        if (channel === 'research:cloudHistory') {
 +          return cloudHistory(event.sender, input)
 +        }
@@ -162,6 +253,56 @@ index 7ebcfede..a242fec5 100644
 +  }
    updater.setupAutoUpdater(mainWindow, opts)
  }
+diff --git a/src/preload/api/github/gh-bridge-pull-requests-and-work-items.ts b/src/preload/api/github/gh-bridge-pull-requests-and-work-items.ts
+index 143cb206..32663588 100644
+--- a/src/preload/api/github/gh-bridge-pull-requests-and-work-items.ts
++++ b/src/preload/api/github/gh-bridge-pull-requests-and-work-items.ts
+@@ -1,5 +1,6 @@
+ import type { GhAccountBinding } from '../../../shared/github/accounts/account-binding'
+ import { ipcRenderer } from 'electron'
++import { ORCA_DESKTOP_CORE_OWNER_IS_BACKEND } from '../../../shared/backend/desktop-core-owner-switch'
+ import { subscribeToIpc } from '../subscribe-to-ipc'
+ import type { GitHubReactionContent } from '../../../shared/github/comments/comment-types'
+ import {
+@@ -75,7 +76,7 @@ export const ghPullRequestsAndWorkItemsApi = {
+     prRefreshBackendReadyListeners.add(listener)
+     if (prRefreshBackendIncarnation) {
+       listener()
+-    } else {
++    } else if (ORCA_DESKTOP_CORE_OWNER_IS_BACKEND) {
+       // A window that loads after the ready notification still needs the current incarnation.
+       const version = prRefreshBackendStatusVersion
+       void ipcRenderer.invoke(PR_REFRESH_BACKEND_INCARNATION).then(
+diff --git a/src/preload/api/source-control/git-bridge.ts b/src/preload/api/source-control/git-bridge.ts
+index a246cf7f..6d166c9c 100644
+--- a/src/preload/api/source-control/git-bridge.ts
++++ b/src/preload/api/source-control/git-bridge.ts
+@@ -36,7 +36,7 @@ import type { PreloadApi } from '../../api-types'
+ type AbortArgs = { worktreePath: string; connectionId?: string } & GitAbortOperationRequest
+
+ export const gitApi = {
+-  status: (args: {
++  status: async (args: {
+     worktreePath: string
+     connectionId?: string
+     includeIgnored?: boolean
+@@ -45,7 +45,15 @@ export const gitApi = {
+     branchLineTotalMergeBase?: string
+     requestToken?: string
+     wakeWslDistro?: boolean
+-  }) => ipcRenderer.invoke('git:status', args),
++  }) => {
++    const result = await ipcRenderer.invoke('git:status', args)
++    if (result === null) {
++      const error = new Error('Git request aborted')
++      error.name = 'AbortError'
++      throw error
++    }
++    return result
++  },
+   cancelStatus: (args: { requestToken: string }): Promise<void> =>
+     ipcRenderer.invoke('git:cancelStatus', args),
+   setStatusUpstreamRefWatch: (args: {
 diff --git a/src/preload/api/updater/updater-api.ts b/src/preload/api/updater/updater-api.ts
 index 455b78bf..55ea84e9 100644
 --- a/src/preload/api/updater/updater-api.ts
@@ -183,15 +324,17 @@ index 455b78bf..55ea84e9 100644
    getStatus: () => Promise<UpdateStatus>
    check: (options?: UpdateCheckOptions) => Promise<void>
 diff --git a/src/preload/api/updater/updater-bridge.ts b/src/preload/api/updater/updater-bridge.ts
-index b343a147..d2f713ec 100644
+index b343a147..b2d5a0b4 100644
 --- a/src/preload/api/updater/updater-bridge.ts
 +++ b/src/preload/api/updater/updater-bridge.ts
-@@ -9,6 +9,16 @@ import { awaitBeforeUnloadCheckpoint, updaterQuitAbortRelay } from '../../render
+@@ -9,6 +9,18 @@ import { awaitBeforeUnloadCheckpoint, updaterQuitAbortRelay } from '../../render
  import type { PreloadApi } from '../../api-types'
 
  export const updaterApi = {
 +  researchBuild: process.env.ORCA_RESEARCH_BUILD === '1',
 +  researchCloud: {
++    models: (provider) => ipcRenderer.invoke('research:cloudModels', provider),
++    video: (input) => ipcRenderer.invoke('research:cloudVideo', input),
 +    history: (input) => ipcRenderer.invoke('research:cloudHistory', input),
 +    targets: () => ipcRenderer.invoke('research:cloudTargets'),
 +    send: (input) => ipcRenderer.invoke('research:cloudSend', input),

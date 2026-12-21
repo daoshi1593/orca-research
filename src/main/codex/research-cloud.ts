@@ -1,4 +1,6 @@
+import { sendConfiguredTurn } from './research-turn'
 import { verifyCloudAccount } from './research-cloud-history'
+import { cloudOptions } from './research-models'
 import { app } from 'electron'
 import type { WebContents } from 'electron'
 import { spawn } from 'node:child_process'
@@ -48,14 +50,20 @@ export async function sendCloud(owner: WebContents, input: CloudSend) {
   ) {
     throw new Error('消息格式无效')
   }
-  if (input.provider === 'antigravity') {
-    if (
-      thread !== undefined &&
-      (typeof thread !== 'string' || !cloudUuid.test(thread) || environment !== undefined)
-    ) {
-      throw new Error('请确认 Antigravity 云会话 ID。')
-    }
-    const lock = thread && `agy/${thread.toLowerCase()}`
+  const agy = input.provider === 'antigravity'
+  if (!agy && input.provider !== undefined && input.provider !== 'codex') {
+    throw new Error('未知云服务。')
+  }
+  if (
+    thread !== undefined
+      ? typeof thread !== 'string' || !cloudUuid.test(thread) || environment !== undefined
+      : !agy && (typeof environment !== 'string' || !validEnvironment.test(environment))
+  ) {
+    throw new Error('请确认云环境或会话 ID')
+  }
+  if (agy || input.model !== undefined || input.effort !== undefined || input.speed !== undefined) {
+    const prefix = agy ? 'agy/' : ''
+    let lock = thread && prefix + thread.toLowerCase()
     if (owner.isDestroyed() || running.has(request) || (lock && threads.has(lock))) {
       throw new Error('窗口已关闭或云对话正在运行，未重复发送。')
     }
@@ -67,13 +75,23 @@ export async function sendCloud(owner: WebContents, input: CloudSend) {
     }
     owner.once('destroyed', stop)
     owner.once('render-process-gone', stop)
-    try {
-      const { runAntigravity } = await import('../antigravity/research-remote')
-      await runAntigravity(input, controller.signal, (event) => {
-        if (!owner.isDestroyed() && !controller.signal.aborted) {
-          owner.send('research:cloudEvent', event)
+    const emit = (event: CloudEvent) => {
+      if (!owner.isDestroyed() && !controller.signal.aborted) {
+        if (event.type === 'thread' && !lock) {
+          lock = prefix + event.id.toLowerCase()
+          threads.add(lock)
         }
-      })
+        owner.send('research:cloudEvent', event)
+      }
+    }
+    try {
+      const options = await cloudOptions(input)
+      if (agy) {
+        const { runAntigravity } = await import('../antigravity/research-remote')
+        await runAntigravity(input, controller.signal, emit, options)
+      } else {
+        await sendConfiguredTurn(owner, input, controller.signal, emit)
+      }
     } finally {
       owner.off('destroyed', stop)
       owner.off('render-process-gone', stop)
@@ -84,16 +102,6 @@ export async function sendCloud(owner: WebContents, input: CloudSend) {
     }
     return
   }
-  if (input.provider !== undefined && input.provider !== 'codex') {
-    throw new Error('未知云服务。')
-  }
-  if (
-    thread !== undefined
-      ? typeof thread !== 'string' || !cloudUuid.test(thread) || environment !== undefined
-      : typeof environment !== 'string' || !validEnvironment.test(environment)
-  ) {
-    throw new Error('请确认云环境或会话 ID')
-  }
   if (input.account !== undefined && !(await verifyCloudAccount(owner, input.account))) {
     throw new Error('Codex 账号或工作区已变化，请切回原账号并刷新历史。')
   }
@@ -101,7 +109,7 @@ export async function sendCloud(owner: WebContents, input: CloudSend) {
   if (!dir) {
     throw new Error('没有找到 Windows 版 Codex，请检查桌面版安装。')
   }
-  if (running.has(request) || (thread && threads.has(thread))) {
+  if (running.has(request) || (thread && threads.has(thread.toLowerCase()))) {
     throw new Error('该云对话正在运行，未重复发送。')
   }
   if (owner.isDestroyed()) {
@@ -125,7 +133,7 @@ export async function sendCloud(owner: WebContents, input: CloudSend) {
       owner.send('research:cloudEvent', event)
     }
   }
-  let bound = thread
+  let bound = thread?.toLowerCase()
   running.set(request, { owner: owner.id, stop })
   if (bound) {
     threads.add(bound)
@@ -168,7 +176,7 @@ export async function sendCloud(owner: WebContents, input: CloudSend) {
           threads.add(id)
           emit({ request, type: 'thread', id })
         } else if (event?.type === 'turn.started') {
-          emit({ request, type: 'progress', text: '云端处理中…' })
+          emit({ request, type: 'progress', text: '云端处理中…', accepted: true })
         } else if (event?.type === 'item.started') {
           emit({
             request,
@@ -202,7 +210,7 @@ export async function sendCloud(owner: WebContents, input: CloudSend) {
         }
         const message = /unauthorized|401|sign in|login/i.test(diagnostic)
           ? '请检查 Codex 登录状态。'
-          : /environment|not found|404/i.test(diagnostic)
+          : /(?:environment|thread) (?:was )?not found|\b404\b/i.test(diagnostic)
             ? '请检查云环境或会话 ID 及访问权限。'
             : /unexpected argument|not supported/i.test(diagnostic)
               ? '请更新支持云对话的 Codex 桌面版。'

@@ -63,6 +63,13 @@ function apply(dest, pin, git) {
   replaceOnce(close, close + "\n                </>\n              )}");
   fs.writeFileSync(path.join(dest, file), imports + body);
   const added = [
+    "src/main/codex/research-cloud-client.ts",
+    "src/main/codex/research-models.ts",
+    "src/main/codex/research-proto.ts",
+    "src/main/codex/research-proto.test.ts",
+    "src/main/codex/research-turn.ts",
+    "src/main/codex/research-video-links.ts",
+    "src/main/codex/research-video.ts",
     "src/main/codex/research-cloud.ts",
     "src/main/codex/research-cloud-history.ts",
     "src/main/codex/research-cloud-wire.ts",

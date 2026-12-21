@@ -43,16 +43,19 @@ export function useCloudHistory(
   const [failure, setFailure] = useState<CloudFailure>()
   const [loading, setLoading] = useState(!!thread && !request)
   const [verified, setVerified] = useState<string>()
+  const [running, setRunning] = useState(false)
   useEffect(() => {
     if (!thread || request) {
       if (request && thread) {
         setVerified(thread)
       }
       setLoading(false)
+      setRunning(false)
       setFailure(undefined)
       return
     }
     let alive = true
+    let timer: ReturnType<typeof setTimeout> | undefined
     const active = () => {
       const desk = useDesk.getState()
       return (
@@ -69,8 +72,25 @@ export function useCloudHistory(
       const items = new Map<string, CloudMessage>()
       let bytes = 0
       let cursor: string | undefined
+      let paged = false
       do {
-        const page = await readCloud({ op: 'read', thread, account, page: true, cursor })
+        let page = await readCloud({
+          op: 'read',
+          thread,
+          account,
+          ...(paged ? { page: true as const, cursor } : {})
+        })
+        if (!active()) {
+          return
+        }
+        if (
+          !paged &&
+          !page.ok &&
+          (page.code === 'size' || page.code === 'limit' || page.code === 'timeout')
+        ) {
+          paged = true
+          page = await readCloud({ op: 'read', thread, account, page: true })
+        }
         if (!active()) {
           return
         }
@@ -114,6 +134,14 @@ export function useCloudHistory(
         }
         const snapshot = { account, thread, messages: Array.from(items.values()) }
         if (!cursor) {
+          setRunning(!!page.running)
+          if (page.running) {
+            timer = setTimeout(() => {
+              if (active()) {
+                setRevision((v) => v + 1)
+              }
+            }, 10000)
+          }
           const prior =
             previous?.thread === thread
               ? { ...previous, account: previous.account ?? account }
@@ -142,8 +170,9 @@ export function useCloudHistory(
     })
     return () => {
       alive = false
+      clearTimeout(timer)
     }
   }, [key, thread, request, revision])
   const visible = !thread || !!request || verified === thread
-  return { loading, failure, visible, refresh: () => setRevision((v) => v + 1) }
+  return { loading, failure, visible, running, refresh: () => setRevision((v) => v + 1) }
 }
